@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tsync · 主从时间同步库</title>
+<style>
+:root{
+  --bg:#07080a; --bg2:#0d0f13; --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
+  --text:#ecebe7; --muted:#8d9098; --dim:#5b5e66;
+  --lib:#6fe3d0; --app:#ffb86b; --hw:#8fa6c8; --bad:#ff7d7d;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:radial-gradient(900px 600px at 78% -8%,rgba(111,227,208,.10),transparent 60%),
+             radial-gradient(800px 600px at 8% 30%,rgba(255,184,107,.06),transparent 60%)}
+a{color:inherit;text-decoration:none}
+code,pre,.mono{font-family:var(--mono)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px;position:relative;z-index:1}
+
+/* 导航 */
+nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
+  background:rgba(7,8,10,.62);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:28px;height:56px}
+.logo{font-family:var(--mono);font-weight:600;letter-spacing:.02em;font-size:15px}
+.logo i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lib);margin-right:10px;box-shadow:0 0 14px var(--lib)}
+nav .links{display:flex;gap:22px;margin-left:auto;font-size:13px;color:var(--muted)}
+nav .links a:hover{color:var(--text)}
+
+/* 通用 */
+section{padding:110px 0 30px;position:relative}
+.eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--lib);margin-bottom:16px}
+h1{font-size:clamp(40px,5vw,62px);font-weight:600;letter-spacing:-.035em;line-height:1.04}
+h2{font-size:clamp(28px,3.4vw,42px);font-weight:600;letter-spacing:-.025em;line-height:1.15;margin-bottom:14px}
+h3{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.lead{color:var(--muted);font-size:17px;max-width:680px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));border:1px solid var(--line);border-radius:18px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11.5px;padding:3px 10px;border-radius:99px;border:1px solid var(--line2);color:var(--muted);white-space:nowrap}
+.chip.lib{color:var(--lib);border-color:rgba(111,227,208,.35);background:rgba(111,227,208,.07)}
+.chip.app{color:var(--app);border-color:rgba(255,184,107,.35);background:rgba(255,184,107,.07)}
+.chip.hw{color:var(--hw);border-color:rgba(143,166,200,.35);background:rgba(143,166,200,.07)}
+.chip.bad{color:var(--bad);border-color:rgba(255,125,125,.35)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.reveal{opacity:0;transform:translateY(26px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+
+/* Hero */
+.hero{padding:96px 0 40px;min-height:86vh;display:grid;grid-template-columns:1.08fr .92fr;gap:30px;align-items:center}
+.hero p.lead{margin-top:26px;font-size:18.5px}
+.hero .facts{display:flex;gap:26px;margin-top:44px;flex-wrap:wrap}
+.fact b{display:block;font-size:30px;font-weight:600;letter-spacing:-.03em}
+.fact span{font-size:12.5px;color:var(--muted)}
+.hero h1 em{font-style:normal;background:linear-gradient(92deg,var(--lib),#bff5ea 50%,var(--app));-webkit-background-clip:text;background-clip:text;color:transparent}
+#helix{width:100%;height:560px;display:block}
+.status{display:inline-flex;gap:8px;align-items:center;font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:5px 14px;margin-bottom:28px}
+
+/* 3D 架构 */
+.arch{display:grid;grid-template-columns:1.15fr .85fr;gap:26px;margin-top:46px;align-items:stretch}
+.scene{perspective:1700px;height:600px;display:grid;place-items:center;position:relative;overflow:hidden}
+.scene .hint{position:absolute;left:22px;bottom:18px;font-size:12px;color:var(--dim);font-family:var(--mono)}
+.scene .toggle{position:absolute;right:18px;top:16px}
+.btn{font:inherit;font-size:12.5px;color:var(--text);background:rgba(255,255,255,.05);border:1px solid var(--line2);border-radius:99px;padding:6px 14px;cursor:pointer;transition:.2s}
+.btn:hover{background:rgba(255,255,255,.1)}
+.btn.on{background:var(--text);color:#0a0b0d;border-color:var(--text)}
+.stack{position:relative;width:420px;height:270px;transform-style:preserve-3d;
+  transform:translateY(26px) rotateX(var(--rx,57deg)) rotateZ(var(--rz,-38deg));transition:transform .25s ease-out}
+.slab{--t:20px;position:absolute;inset:0;transform-style:preserve-3d;transform:translateZ(var(--z));border-radius:6px;cursor:pointer;
+  transition:transform .7s cubic-bezier(.2,.8,.2,1),background .4s,border-color .4s;padding:15px 16px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--c) 26%,#101216),color-mix(in srgb,var(--c) 9%,#0c0d10));
+  border:1px solid color-mix(in srgb,var(--c) 55%,transparent);box-shadow:0 0 60px color-mix(in srgb,var(--c) 12%,transparent)}
+.slab::before{content:"";position:absolute;left:-1px;right:-1px;top:100%;height:var(--t);transform-origin:top;transform:rotateX(-90deg);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--c) 30%,#0a0b0d),color-mix(in srgb,var(--c) 10%,#08090b))}
+.slab::after{content:"";position:absolute;top:-1px;bottom:-1px;left:100%;width:var(--t);transform-origin:left;transform:rotateY(90deg);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--c) 18%,#0a0b0d),color-mix(in srgb,var(--c) 6%,#08090b))}
+.slab.dimmed{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 8%,#0d0f12),#0a0b0e);border-color:color-mix(in srgb,var(--c) 22%,transparent);box-shadow:none}
+.slab.dimmed .tile{color:#6d7078;border-color:color-mix(in srgb,var(--c) 14%,transparent);background:rgba(0,0,0,.25)}
+.slab.dimmed .tile small,.slab.dimmed .name{color:#5b5e66}
+.slab.ghost{background:transparent;border:1px dashed color-mix(in srgb,var(--c) 50%,transparent);box-shadow:none}
+.slab.ghost::before,.slab.ghost::after{display:none}
+.slab.ghost .tiles{visibility:hidden}
+.slab .name{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--c);margin-bottom:12px;display:flex;justify-content:space-between}
+.slab .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.slab .tile{font-size:13px;padding:7px 6px;border-radius:5px;text-align:center;background:color-mix(in srgb,var(--c) 14%,rgba(0,0,0,.35));
+  border:1px solid color-mix(in srgb,var(--c) 34%,transparent);transform:translateZ(6px);color:#f3f2ee}
+.slab .tile small{display:block;font-family:var(--mono);font-size:9.5px;color:color-mix(in srgb,var(--c) 80%,#fff);opacity:.85;margin-top:2px}
+.s-app{--c:var(--app);--z:calc(130px + var(--gap,0px)*2)}
+.s-lib{--c:var(--lib);--z:calc(20px + var(--gap,0px))}
+.s-hw{--c:var(--hw);--z:calc(-90px - var(--gap,0px))}
+.pipe{position:absolute;width:2px;transform-style:preserve-3d;transform-origin:top;background:linear-gradient(var(--c1),var(--c2));opacity:.8}
+.detail{padding:30px 30px 26px;display:flex;flex-direction:column}
+.detail .tabs{display:flex;gap:8px;margin-bottom:24px;flex-wrap:wrap}
+.detail h3{font-size:22px;margin-bottom:8px}
+.detail p{color:var(--muted);font-size:14.5px;margin-bottom:18px}
+.detail ul{list-style:none;display:grid;gap:10px}
+.detail li{display:grid;grid-template-columns:auto 1fr;gap:12px;font-size:14px;align-items:baseline}
+.detail li b{font-weight:500}
+.detail li span{color:var(--muted);font-size:13px;display:block}
+.detail .io{margin-top:auto;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+
+/* 分工 */
+.split{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:40px}
+.split .card{padding:28px}
+.split h3{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-size:20px}
+.split .sub{color:var(--muted);font-size:13.5px;margin-bottom:18px}
+.split li{list-style:none;padding:11px 0;border-top:1px solid var(--line);font-size:14.5px;display:flex;gap:12px}
+.split li i{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--dim);min-width:22px;padding-top:3px}
+.rule{margin-top:22px;padding:20px 26px;border-radius:16px;border:1px solid rgba(111,227,208,.25);background:rgba(111,227,208,.05);font-size:15.5px}
+.rule b{color:var(--lib)}
+
+/* 流程 */
+.flow{display:grid;grid-template-columns:1.1fr .9fr;gap:22px;margin-top:40px}
+.flow svg{width:100%;height:auto;display:block}
+.flow .stage{padding:16px 10px 6px}
+.steps{display:flex;gap:8px;padding:0 18px 18px;flex-wrap:wrap;align-items:center}
+.steps .btn{font-family:var(--mono);min-width:38px;text-align:center}
+.panel{padding:30px}
+.panel .n{font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:.2em}
+.panel h3{font-size:22px;margin:6px 0 10px}
+.panel p{color:var(--muted);font-size:14.5px}
+.panel .col{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.panel .col h4{font-size:12px;font-family:var(--mono);letter-spacing:.16em;text-transform:uppercase;margin-bottom:10px;font-weight:500}
+.panel .col.l h4{color:var(--lib)} .panel .col.a h4{color:var(--app)}
+.panel .col div{font-size:14px;margin:6px 0}
+.panel .col code{font-size:12.5px;color:var(--lib)}
+.seq text{font-family:var(--sans);fill:var(--text)}
+.seq .mono{font-family:var(--mono)}
+.seq g.st{opacity:.13;transition:opacity .5s}
+.seq g.st.done{opacity:.55}
+.seq g.st.cur{opacity:1}
+.bytes{display:flex;gap:0;margin:10px 0 4px;font-family:var(--mono);font-size:12px}
+.bytes div{padding:9px 12px;border:1px solid var(--line2);margin-right:-1px;text-align:center}
+.bytes div small{display:block;color:var(--dim);font-size:10px}
+.bytes .a{background:rgba(255,184,107,.09);color:var(--app);border-color:rgba(255,184,107,.4)}
+.bytes .l{background:rgba(111,227,208,.09);color:var(--lib);border-color:rgba(111,227,208,.4)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:22px}
+.two .card{padding:26px}
+.two p{color:var(--muted);font-size:14px;margin-top:8px}
+
+/* 模型 */
+.model{display:grid;grid-template-columns:1.2fr .8fr;gap:22px;margin-top:40px}
+#fit{width:100%;height:340px;display:block}
+.ctrl{padding:28px;display:flex;flex-direction:column;gap:18px}
+.ctrl label{font-size:13px;color:var(--muted);display:flex;justify-content:space-between}
+.ctrl label b{color:var(--text);font-family:var(--mono);font-weight:500}
+input[type=range]{width:100%;accent-color:var(--lib);margin-top:6px}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:auto}
+.read div{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.read b{font-family:var(--mono);font-size:19px;display:block;font-weight:500}
+.read span{font-size:11.5px;color:var(--muted)}
+.fsm text{font-family:var(--mono);font-size:12.5px;fill:var(--text)}
+.fsm .lab{font-family:var(--sans);font-size:11.5px;fill:var(--muted)}
+
+/* API */
+.filters{display:flex;gap:8px;margin:34px 0 22px;flex-wrap:wrap}
+.api{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;align-items:start}
+.fn{padding:22px 24px;cursor:pointer;transition:border-color .25s,transform .25s}
+.fn:hover{border-color:var(--line2);transform:translateY(-2px)}
+.fn .top{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.fn .nm{font-family:var(--mono);font-size:15.5px;font-weight:600;letter-spacing:-.01em}
+.fn .ds{color:var(--muted);font-size:14px}
+.fn .more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s cubic-bezier(.2,.8,.2,1)}
+.fn.open .more{grid-template-rows:1fr}
+.fn .more>div{overflow:hidden}
+.fn pre{margin-top:16px;padding:14px 16px;border-radius:12px;background:#050608;border:1px solid var(--line);font-size:12.5px;overflow-x:auto;line-height:1.6}
+.fn table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px}
+.fn td{padding:7px 8px 7px 0;border-top:1px solid var(--line);vertical-align:top}
+.fn td:first-child{font-family:var(--mono);color:var(--lib);white-space:nowrap;width:1%}
+.fn td:nth-child(2){font-family:var(--mono);color:var(--dim);white-space:nowrap;width:1%}
+.fn .ret,.fn .note{font-size:13px;margin-top:12px;color:var(--muted)}
+.fn .ret b,.fn .note b{color:var(--text);font-weight:500}
+.fn .note{border-left:2px solid var(--app);padding-left:12px}
+.fn .arrow{margin-left:auto;color:var(--dim);transition:transform .3s}
+.fn.open .arrow{transform:rotate(45deg)}
+pre .c{color:#6a6e78} pre .f{color:var(--lib)} pre .k{color:var(--app)} pre .t{color:#a9b7d0}
+
+/* 用法 */
+.use{margin-top:36px;overflow:hidden}
+.use .bar{display:flex;gap:8px;padding:16px 18px;border-bottom:1px solid var(--line);align-items:center}
+.use pre{padding:24px 26px;font-size:13px;line-height:1.72;overflow-x:auto;max-height:640px}
+.limits{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:36px}
+.limits .card{padding:24px}
+.limits h3{margin-bottom:8px}
+.limits p{color:var(--muted);font-size:14px}
+.limits b.big{font-family:var(--mono);font-size:26px;font-weight:500;display:block;margin-bottom:10px;color:var(--app)}
+footer{padding:80px 0 60px;color:var(--dim);font-size:12.5px;font-family:var(--mono)}
+@media (max-width:920px){.hero,.arch,.split,.flow,.model,.two,.api,.limits{grid-template-columns:1fr}#helix{height:380px}nav .links{display:none}.stack{transform:scale(.72) rotateX(57deg) rotateZ(-38deg)}}
+
+.lang{margin-left:4px;font-size:12px;padding:5px 12px}
+.app4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:40px}
+.app4 .card{padding:22px 22px 24px;border-color:rgba(255,184,107,.22);background:linear-gradient(180deg,rgba(255,184,107,.07),rgba(255,184,107,.015))}
+.app4 b.num{font-family:var(--mono);color:var(--app);font-size:12px;letter-spacing:.18em;font-weight:500}
+.app4 h3{margin:10px 0 6px}
+.app4 p{color:var(--muted);font-size:13.5px}
+.split{margin-top:22px}
+.seq g.mem{opacity:.14;transition:opacity .5s}
+.seq g.mem.on{opacity:1}
+@media (max-width:920px){.app4{grid-template-columns:1fr 1fr}}
+
+.res-note{margin-top:34px;padding:16px 22px;border-radius:14px;border:1px solid rgba(255,184,107,.3);background:rgba(255,184,107,.06);font-size:14.5px}
+.res-note b{color:var(--app)}
+.tiles4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:22px}
+.tiles4 .card{padding:24px}
+.tiles4 b.v{display:block;font-size:34px;font-weight:600;letter-spacing:-.03em;line-height:1.1}
+.tiles4 h3{font-size:14.5px;margin:10px 0 6px}
+.tiles4 p{color:var(--muted);font-size:12.5px}
+.res2{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:22px;align-items:start}
+.res2 .card{padding:26px}
+.res2 .cap{color:var(--muted);font-size:13px;margin:6px 0 18px}
+.legend{display:flex;gap:18px;font-size:12.5px;color:var(--muted);margin-bottom:14px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.bars .row{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;margin:12px 0}
+.bars .row>span{font-size:12.5px;color:var(--muted)}
+.bars .bar{height:14px;border-radius:0 4px 4px 0;margin:2px 0;position:relative;min-width:2px;cursor:default}
+.bars .bar em{position:absolute;left:100%;margin-left:8px;top:-3px;font-style:normal;font-family:var(--mono);font-size:12px;color:var(--text);white-space:nowrap}
+.bars .axis{border-left:1px solid var(--line2);padding-right:70px}
+.bars .bar:hover{filter:brightness(1.18)}
+.rt{width:100%;border-collapse:collapse;font-size:13px}
+.rt th{font-weight:500;color:var(--muted);text-align:right;padding:8px 6px;border-bottom:1px solid var(--line2);font-size:12px}
+.rt td{padding:10px 6px;border-bottom:1px solid var(--line);text-align:right;font-family:var(--mono)}
+.rt th:first-child,.rt td:first-child{text-align:left;font-family:var(--sans)}
+.src{font-size:12px;color:var(--dim);margin-top:14px}
+@media (max-width:920px){.tiles4{grid-template-columns:1fr 1fr}.res2{grid-template-columns:1fr}}
+.bars.wide .row{grid-template-columns:92px 1fr;margin:5px 0}
+.bars h4{font-size:12.5px;font-weight:500;color:var(--text);margin:16px 0 6px}
+.bars h4:first-child{margin-top:0}
+
+/* 时间戳采集 */
+.capcard{margin-top:40px;padding:28px 28px 20px}
+.capcard+.capcard{margin-top:22px}
+.capcard>h3{font-size:20px}
+.capcard>p{color:var(--muted);font-size:14px;margin-top:6px;max-width:860px}
+.capcard svg{width:100%;height:auto;display:block;margin-top:14px}
+.capcard svg text{font-family:var(--sans);fill:var(--text)}
+.capcard svg .mono{font-family:var(--mono)}
+.capcard .src{margin-top:4px}
+.cap g.sc{opacity:.34;transition:opacity .5s}
+.cap g.sc.on{opacity:1}
+.cap g.slot{opacity:.4;transition:opacity .5s}
+.cap g.slot.on{opacity:1}
+.cap g.slot rect{transition:fill .5s,stroke .5s}
+.cap g.slot.hit rect{fill:rgba(255,255,255,.2);stroke:#fff;transition:none}
+.cap #capLib rect{transition:fill .6s,stroke .6s}
+.cap #capLib.hit rect{fill:rgba(111,227,208,.32);stroke:#fff;transition:none}
+.cap #capPin{transition:stroke .3s}
+.cap #capDot{filter:drop-shadow(0 0 6px currentColor)}
+.capsel{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:10px}
+.capsel .opt{cursor:pointer;padding:16px 16px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.02);transition:.25s}
+.capsel .opt:hover{border-color:var(--line2)}
+.capsel .opt.on{border-color:rgba(111,227,208,.5);background:rgba(111,227,208,.06)}
+.capsel .n{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--hw)}
+.capsel .opt.on .n{color:var(--lib)}
+.capsel h4{font-size:15px;font-weight:600;margin:4px 0 8px}
+.capsel dl{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:12.5px}
+.capsel dt{color:var(--dim);white-space:nowrap}
+.capsel dd{color:var(--muted)}
+.capsel code{font-size:11.5px;color:var(--lib)}
+.stamp3 .card p code{font-size:12.5px;color:var(--lib)}
+.stamp-code{margin-top:22px;overflow:hidden}
+.stamp-code .bar{display:flex;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line);align-items:center;font-size:13.5px}
+.stamp-code pre{padding:22px 26px;font-size:13px;line-height:1.72;overflow-x:auto}
+@media (max-width:920px){.capsel{grid-template-columns:1fr 1fr}}
+
+/* 帧格式 */
+.frm .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.frm .hd h3{margin-right:4px}
+.fscroll{overflow-x:auto}
+.fgrid{display:grid;gap:3px;margin:18px 0 4px;font-family:var(--mono);width:max-content}
+.fgrid i{font-style:normal;font-size:10px;color:var(--dim);text-align:center}
+.fgrid b{font-weight:500;font-size:12px;padding:9px 2px;text-align:center;border-radius:6px;border:1px solid;white-space:nowrap}
+.fgrid .a{background:rgba(255,184,107,.09);color:var(--app);border-color:rgba(255,184,107,.4)}
+.fgrid .l{background:rgba(111,227,208,.09);color:var(--lib);border-color:rgba(111,227,208,.4)}
+.fgrid i.a,.fgrid i.l{background:none;border:0}
+.frows{display:grid;grid-template-columns:auto auto 1fr;gap:9px 12px;font-size:13px;margin-top:16px;align-items:baseline}
+.frows span{font-family:var(--mono);font-size:11.5px;color:var(--dim);white-space:nowrap}
+.frows em{font-style:normal;font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.frows em.a{color:var(--app)}.frows em.l{color:var(--lib)}
+.frows div{color:var(--muted)}
+.frows code{font-size:12px;color:var(--lib)}
+.fnote{font-size:12px;color:var(--dim);margin-top:14px}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <div class="logo"><i></i>tsync</div>
+  <div class="links"><a href="#arch" data-t="n1"></a><a href="#split" data-t="n2"></a><a href="#flow" data-t="n3"></a><a href="#stamp" data-t="n9"></a><a href="#model" data-t="n4"></a><a href="#api" data-t="n5"></a><a href="#use" data-t="n6"></a><a href="#results" data-t="n8"></a><a href="#limits" data-t="n7"></a></div>
+  <button class="btn lang" id="lang" aria-label="Switch language"></button>
+</div></nav>
+
+<div class="wrap">
+<header class="hero">
+  <div>
+    <div class="status"><span class="dot" style="background:var(--app)"></span><span data-t="st"></span></div>
+    <h1 data-t="h1"></h1>
+    <p class="lead" data-t="lead"></p>
+    <div class="facts">
+      <div class="fact"><b>10</b><span data-t="f1"></span></div>
+      <div class="fact"><b>3 B / 11 B</b><span data-t="f2"></span></div>
+      <div class="fact"><b>3</b><span data-t="f3"></span></div>
+      <div class="fact"><b>0</b><span data-t="f4"></span></div>
+    </div>
+  </div>
+  <canvas id="helix"></canvas>
+</header>
+
+<section id="arch">
+  <div class="reveal"><div class="eyebrow">01 · Architecture</div><h2 data-t="a_h"></h2><p class="lead" data-t="a_p"></p></div>
+  <div class="arch reveal">
+    <div class="card scene" id="scene">
+      <div class="toggle"><button class="btn" id="explode" data-t="a_ex"></button></div>
+      <div class="stack" id="stack">
+        <div class="slab s-hw" data-k="hw"><div class="name"><span>Hardware</span></div><div class="tiles" id="t_hw"></div></div>
+        <div class="slab s-lib" data-k="lib"><div class="name"><span>tsync library</span></div><div class="tiles" id="t_lib"></div></div>
+        <div class="slab s-app" data-k="app"><div class="name"><span>Application</span></div><div class="tiles" id="t_app"></div></div>
+      </div>
+      <div class="hint" data-t="a_hint"></div>
+    </div>
+    <div class="card detail" id="detail"></div>
+  </div>
+</section>
+
+<section id="split">
+  <div class="reveal"><div class="eyebrow">02 · Responsibilities</div><h2 data-t="s_h"></h2><p class="lead" data-t="s_p"></p></div>
+  <div class="app4 reveal" id="app4"></div>
+  <div class="split reveal">
+    <div class="card"><h3><span class="dot" style="background:var(--lib)"></span><span data-t="s_lh"></span></h3><div class="sub" data-t="s_ls"></div><ul id="l_lib"></ul></div>
+    <div class="card"><h3><span class="dot" style="background:var(--app)"></span><span data-t="s_ah"></span></h3><div class="sub" data-t="s_as"></div><ul id="l_app"></ul></div>
+  </div>
+  <div class="rule reveal" data-t="s_rule"></div>
+  <div class="two reveal frm" id="frames"></div>
+</section>
+
+<section id="flow">
+  <div class="reveal"><div class="eyebrow">03 · Sync flow</div><h2 data-t="fl_h"></h2><p class="lead" data-t="fl_p"></p></div>
+  <div class="flow reveal">
+    <div class="card">
+      <div class="stage">
+      <svg class="seq" viewBox="0 0 680 476" id="seq">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker>
+          <linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
+        </defs>
+        <rect x="90" y="12" width="120" height="34" rx="17" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.16)"/>
+        <text x="150" y="34" text-anchor="middle" font-size="13" data-t="q_s"></text>
+        <rect x="470" y="12" width="120" height="34" rx="17" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.16)"/>
+        <text x="530" y="34" text-anchor="middle" font-size="13" data-t="q_m"></text>
+        <line x1="150" y1="46" x2="150" y2="352" stroke="url(#lg)" stroke-width="1.5"/>
+        <line x1="530" y1="46" x2="530" y2="352" stroke="url(#lg)" stroke-width="1.5"/>
+
+        <g class="st" data-s="1">
+          <circle cx="60" cy="96" r="12" fill="none" stroke="#ffb86b"/><text x="60" y="100" text-anchor="middle" font-size="12" class="mono">1</text>
+          <line x1="158" y1="96" x2="522" y2="96" stroke="#ffb86b" stroke-width="1.6" marker-end="url(#ah)"/>
+          <text x="340" y="86" text-anchor="middle" font-size="12.5" data-t="q_1"></text>
+        </g>
+        <g class="st" data-s="2" data-also="3">
+          <line x1="522" y1="176" x2="158" y2="176" stroke="#ecebe7" stroke-width="2.2" marker-end="url(#ah)"/>
+          <text x="340" y="166" text-anchor="middle" font-size="12.5" font-weight="600" data-t="q_ack"></text>
+        </g>
+        <g class="st" data-s="2">
+          <circle cx="620" cy="176" r="12" fill="none" stroke="#6fe3d0"/><text x="620" y="180" text-anchor="middle" font-size="12" class="mono">2</text>
+          <rect x="523" y="169" width="14" height="14" transform="rotate(45 530 176)" fill="#6fe3d0"/>
+          <text x="530" y="204" text-anchor="middle" font-size="11" fill="#6fe3d0" data-t="q_2"></text>
+        </g>
+        <g class="st" data-s="3">
+          <circle cx="60" cy="176" r="12" fill="none" stroke="#6fe3d0"/><text x="60" y="180" text-anchor="middle" font-size="12" class="mono">3</text>
+          <rect x="143" y="169" width="14" height="14" transform="rotate(45 150 176)" fill="#6fe3d0"/>
+          <text x="150" y="204" text-anchor="middle" font-size="11" fill="#6fe3d0" data-t="q_3"></text>
+        </g>
+        <g class="st" data-s="4">
+          <circle cx="60" cy="256" r="12" fill="none" stroke="#ffb86b"/><text x="60" y="260" text-anchor="middle" font-size="12" class="mono">4</text>
+          <line x1="158" y1="256" x2="522" y2="256" stroke="#ffb86b" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#ah)"/>
+          <text x="340" y="246" text-anchor="middle" font-size="12.5" data-t="q_4"></text>
+        </g>
+        <g class="st" data-s="5">
+          <circle cx="620" cy="326" r="12" fill="none" stroke="#6fe3d0"/><text x="620" y="330" text-anchor="middle" font-size="12" class="mono">5</text>
+          <line x1="522" y1="326" x2="158" y2="326" stroke="#6fe3d0" stroke-width="1.6" marker-end="url(#ah)"/>
+          <text x="340" y="316" text-anchor="middle" font-size="12.5" data-t="q_5"></text>
+        </g>
+
+        <!-- 两端各自记下的内容 -->
+        <rect x="30" y="366" width="250" height="100" rx="12" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.12)"/>
+        <text x="46" y="388" font-size="11" fill="#8d9098" data-t="q_ms"></text>
+        <g class="mem" data-from="1"><text x="46" y="410" font-size="12" class="mono">seq = 42</text></g>
+        <g class="mem" data-from="3"><text x="46" y="430" font-size="12" class="mono" fill="#6fe3d0" data-t="q_rx"></text></g>
+        <g class="mem" data-from="5"><text x="46" y="450" font-size="12" class="mono" fill="#6fe3d0" data-t="q_tx5"></text></g>
+        <g class="mem" data-from="5"><text x="264" y="450" text-anchor="end" font-size="11" fill="#ffb86b" data-t="q_pair"></text></g>
+        <rect x="400" y="366" width="250" height="100" rx="12" fill="rgba(255,255,255,.03)" stroke="rgba(255,255,255,.12)"/>
+        <text x="416" y="388" font-size="11" fill="#8d9098" data-t="q_mm"></text>
+        <g class="mem" data-from="2"><text x="416" y="410" font-size="12" class="mono">seq = 42</text></g>
+        <g class="mem" data-from="2"><text x="416" y="430" font-size="12" class="mono" fill="#6fe3d0" data-t="q_tx"></text></g>
+        <circle id="pkt" r="5.5" fill="#fff" opacity="0"/>
+      </svg>
+      </div>
+      <div class="steps" id="steps"></div>
+    </div>
+    <div class="card panel" id="panel"></div>
+  </div>
+  <div class="two reveal">
+    <div class="card"><h3 data-t="x1h"></h3><p data-t="x1p"></p></div>
+    <div class="card"><h3 data-t="x2h"></h3><p data-t="x2p"></p></div>
+  </div>
+</section>
+
+<section id="stamp">
+  <div class="reveal"><div class="eyebrow">04 · Timestamp capture</div><h2 data-t="ts_h"></h2><p class="lead" data-t="ts_p"></p></div>
+
+  <div class="card capcard reveal">
+    <h3 data-t="tw_h"></h3><p data-t="tw_p"></p>
+    <svg id="why" viewBox="0 0 1120 250">
+      <line x1="420" y1="30" x2="420" y2="236" stroke="#ecebe7" stroke-width="1.4" stroke-dasharray="4 5" opacity=".7"/>
+      <text x="420" y="20" text-anchor="middle" font-size="12" data-t="wy_ev"></text>
+      <!-- A：软件读 -->
+      <text x="2" y="90" font-size="15" font-weight="600" style="fill:var(--bad)" data-t="wy_a"></text>
+      <text x="2" y="110" font-size="11.5" style="fill:var(--muted)" data-t="wy_as"></text>
+      <line x1="230" y1="95" x2="1090" y2="95" stroke="rgba(255,255,255,.16)"/>
+      <rect x="440" y="75" width="320" height="40" rx="6" fill="rgba(255,125,125,.09)" stroke="rgba(255,125,125,.35)" stroke-dasharray="3 4"/>
+      <text x="600" y="66" text-anchor="middle" font-size="11.5" style="fill:var(--bad)" data-t="wy_band"></text>
+      <line id="whyErr" x1="420" y1="95" x2="600" y2="95" stroke="#ff7d7d" stroke-width="3"/>
+      <g id="whyA" transform="translate(600 0)"><line y1="70" y2="120" stroke="#ff7d7d" stroke-width="2"/><circle cy="95" r="5" fill="#ff7d7d"/>
+        <text y="138" text-anchor="middle" font-size="11" style="fill:var(--bad)" data-t="wy_ard"></text></g>
+      <text x="1090" y="52" text-anchor="end" font-size="12.5" style="fill:var(--bad)" data-t="wy_ae"></text>
+      <!-- B：硬件锁存 -->
+      <text x="2" y="200" font-size="15" font-weight="600" style="fill:var(--lib)" data-t="wy_b"></text>
+      <text x="2" y="220" font-size="11.5" style="fill:var(--muted)" data-t="wy_bs"></text>
+      <line x1="230" y1="205" x2="1090" y2="205" stroke="rgba(255,255,255,.16)"/>
+      <line id="whyRd" x1="420" y1="205" x2="760" y2="205" stroke="#6fe3d0" stroke-width="1.6" stroke-dasharray="3 5" opacity=".7"/>
+      <rect x="413" y="198" width="14" height="14" transform="rotate(45 420 205)" fill="#6fe3d0"/>
+      <text x="436" y="190" font-size="11.5" style="fill:var(--lib)" data-t="wy_latch"></text>
+      <g id="whyB" transform="translate(760 0)"><circle cy="205" r="6" fill="#07080a" stroke="#ffb86b" stroke-width="2"/>
+        <text y="232" text-anchor="middle" font-size="11" style="fill:var(--app)" data-t="wy_rd"></text></g>
+      <text x="1090" y="172" text-anchor="end" font-size="12.5" style="fill:var(--lib)" data-t="wy_be"></text>
+    </svg>
+    <div class="src" data-t="wy_note"></div>
+  </div>
+
+  <div class="card capcard reveal">
+    <h3 data-t="tc_h"></h3><p data-t="tc_p"></p>
+    <svg class="cap" id="cap" viewBox="0 0 1120 462">
+      <!-- TIMER -->
+      <rect x="470" y="30" width="300" height="378" rx="16" fill="rgba(143,166,200,.05)" stroke="rgba(143,166,200,.45)"/>
+      <text x="494" y="54" font-size="12" class="mono" style="fill:var(--hw)" letter-spacing="2">TIMER21</text>
+      <rect x="495" y="66" width="250" height="54" rx="10" fill="#050608" stroke="rgba(255,255,255,.14)"/>
+      <text x="509" y="84" font-size="10" style="fill:var(--muted)" data-t="cp_cnt"></text>
+      <text x="509" y="109" font-size="19" class="mono" id="capCnt">0x00000000</text>
+      <g class="slot" data-cc="0"><rect x="495" y="140" width="250" height="50" rx="10" fill="rgba(143,166,200,.08)" stroke="rgba(143,166,200,.5)"/>
+        <text x="509" y="162" font-size="13" class="mono" style="fill:var(--hw)">CC[0]</text><text x="509" y="179" font-size="10" style="fill:var(--muted)" data-t="cp_c0"></text>
+        <text x="733" y="171" text-anchor="end" font-size="14" class="mono" id="capv0">—</text></g>
+      <g class="slot" data-cc="1"><rect x="495" y="205" width="250" height="50" rx="10" fill="rgba(143,166,200,.08)" stroke="rgba(143,166,200,.5)"/>
+        <text x="509" y="227" font-size="13" class="mono" style="fill:var(--hw)">CC[1]</text><text x="509" y="244" font-size="10" style="fill:var(--muted)" data-t="cp_c1"></text>
+        <text x="733" y="236" text-anchor="end" font-size="14" class="mono" id="capv1">—</text></g>
+      <g class="slot" data-cc="2"><rect x="495" y="270" width="250" height="50" rx="10" fill="rgba(143,166,200,.08)" stroke="rgba(143,166,200,.5)"/>
+        <text x="509" y="292" font-size="13" class="mono" style="fill:var(--hw)">CC[2]</text><text x="509" y="309" font-size="10" style="fill:var(--muted)" data-t="cp_c2"></text>
+        <text x="733" y="301" text-anchor="end" font-size="14" class="mono" id="capv2">—</text></g>
+      <g class="slot" data-cc="3"><rect x="495" y="335" width="250" height="50" rx="10" fill="rgba(143,166,200,.08)" stroke="rgba(143,166,200,.5)"/>
+        <text x="509" y="357" font-size="13" class="mono" style="fill:var(--hw)">CC[3]</text><text x="509" y="374" font-size="10" style="fill:var(--muted)" data-t="cp_c3"></text>
+        <text x="733" y="366" text-anchor="end" font-size="14" class="mono" id="capv3">—</text></g>
+      
+      <!-- 场景 0：RADIO -->
+      <g class="sc" data-sc="0">
+        <rect x="22" y="26" width="356" height="158" rx="14" fill="none" stroke="rgba(143,166,200,.25)" stroke-dasharray="4 5"/>
+        <text x="366" y="176" text-anchor="end" font-size="10" style="fill:var(--dim)" data-t="cp_dom"></text>
+        <rect x="40" y="50" width="220" height="110" rx="12" fill="rgba(143,166,200,.07)" stroke="rgba(143,166,200,.5)"/>
+        <text x="56" y="74" font-size="12" class="mono" style="fill:var(--hw)" letter-spacing="2">RADIO</text>
+        <g class="mono" font-size="9"><rect x="56" y="92" width="28" height="22" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.2)"/><text x="70" y="107" text-anchor="middle">PRE</text>
+          <rect x="84" y="92" width="62" height="22" fill="rgba(111,227,208,.14)" stroke="rgba(111,227,208,.6)"/><text x="115" y="107" text-anchor="middle">ADDRESS</text>
+          <rect x="146" y="92" width="68" height="22" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.2)"/><text x="180" y="107" text-anchor="middle">PAYLOAD</text>
+          <rect x="214" y="92" width="30" height="22" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.2)"/><text x="229" y="107" text-anchor="middle">CRC</text></g>
+        <path d="M146 118l-5 9h10z" fill="#6fe3d0"/>
+        <text x="146" y="142" text-anchor="middle" font-size="10" class="mono" style="fill:var(--lib)">EVENTS_ADDRESS</text>
+        <path id="cw0" d="M260 105H435V165H493" fill="none" stroke="#8fa6c8" stroke-width="1.6" marker-end="url(#ah)"/>
+        <rect x="350" y="90" width="56" height="30" rx="6" fill="#0d0f13" stroke="#8fa6c8"/>
+        <text x="378" y="109" text-anchor="middle" font-size="10.5" class="mono">PPIB</text>
+        <text x="378" y="136" text-anchor="middle" font-size="10" style="fill:var(--muted)" data-t="cp_bridge"></text>
+        <text x="305" y="98" text-anchor="middle" font-size="9.5" class="mono" style="fill:var(--muted)">DPPI</text>
+        <path id="cr0" d="M745 165H800V180H848" fill="none" stroke="#ffb86b" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#ah)"/>
+        <text x="772" y="157" text-anchor="middle" font-size="10" style="fill:var(--app)" data-t="cp_rd"></text>
+      </g>
+      <!-- 场景 1：DRDY -->
+      <g class="sc" data-sc="1">
+        <rect x="40" y="200" width="220" height="92" rx="12" fill="rgba(143,166,200,.07)" stroke="rgba(143,166,200,.5)"/>
+        <text x="56" y="224" font-size="12" class="mono" style="fill:var(--hw)" letter-spacing="2">GPIOTE</text>
+        <path d="M60 272H120V244H200" fill="none" stroke="#ecebe7" stroke-width="1.8"/>
+        <text x="244" y="262" text-anchor="end" font-size="10" style="fill:var(--muted)" data-t="cp_drdy"></text>
+        <path id="cw1" d="M260 246H420V230H493" fill="none" stroke="#8fa6c8" stroke-width="1.6" marker-end="url(#ah)"/>
+        <text x="340" y="239" text-anchor="middle" font-size="9.5" class="mono" style="fill:var(--muted)">EVENTS_IN · DPPI</text>
+        <path id="cr1" d="M745 230H848" fill="none" stroke="#ffb86b" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#ah)"/>
+        <text x="797" y="222" text-anchor="middle" font-size="10" style="fill:var(--app)" data-t="cp_rd"></text>
+      </g>
+      <!-- 场景 2：软件读当前计数 -->
+      <g class="sc" data-sc="2">
+        <rect x="40" y="328" width="220" height="80" rx="12" fill="rgba(255,184,107,.06)" stroke="rgba(255,184,107,.5)"/>
+        <text x="56" y="352" font-size="12" class="mono" style="fill:var(--app)" letter-spacing="2">CPU</text>
+        <text x="56" y="378" font-size="12" class="mono">read_count()</text>
+        <text x="56" y="396" font-size="10" style="fill:var(--muted)" data-t="cp_cpu"></text>
+        <path id="cw2" d="M260 368H435V295H493" fill="none" stroke="#ffb86b" stroke-width="1.6" marker-end="url(#ah)"/>
+        <text x="345" y="361" text-anchor="middle" font-size="9.5" class="mono" style="fill:var(--muted)">TASKS_CAPTURE[2]</text>
+        <path id="cr2" d="M745 295H800V270H848" fill="none" stroke="#ffb86b" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#ah)"/>
+        <text x="772" y="288" text-anchor="middle" font-size="10" style="fill:var(--app)" data-t="cp_rd"></text>
+      </g>
+      <!-- 场景 3：共同时刻输出 -->
+      <g class="sc" data-sc="3">
+        <path id="cs3" d="M880 310V335H780V352H747" fill="none" stroke="#ffb86b" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#ah)"/>
+        <text x="872" y="328" text-anchor="end" font-size="10" style="fill:var(--app)" data-t="cp_set"></text>
+        <path id="co3" d="M745 372H800V412H848" fill="none" stroke="#8fa6c8" stroke-width="1.6" marker-end="url(#ah)"/>
+        <rect x="850" y="372" width="230" height="78" rx="12" fill="rgba(143,166,200,.07)" stroke="rgba(143,166,200,.5)"/>
+        <text x="866" y="393" font-size="10.5" style="fill:var(--muted)" data-t="cp_pin"></text>
+        <path id="capPin" d="M870 436H950V408H1060" fill="none" stroke="#5b5e66" stroke-width="2"/>
+      </g>
+      <!-- tsync -->
+      <g id="capLib"><rect x="850" y="120" width="230" height="190" rx="16" fill="rgba(111,227,208,.07)" stroke="rgba(111,227,208,.55)"/>
+        <text x="870" y="150" font-size="14" font-weight="600" class="mono" style="fill:var(--lib)">tsync</text>
+        <text x="870" y="198" font-size="11.5" class="mono" id="capFn1"></text>
+        <text x="870" y="218" font-size="11.5" class="mono" id="capFn2"></text>
+        <text x="870" y="262" font-size="11" style="fill:var(--muted)" id="capSub1"></text>
+        <text x="870" y="280" font-size="11" style="fill:var(--muted)" id="capSub2"></text></g>
+      <circle id="capDot" r="5.5" opacity="0"/>
+    </svg>
+    <div class="capsel" id="capsel"></div>
+  </div>
+
+  <div class="rule reveal" data-t="ts_rule"></div>
+  <div class="limits stamp3 reveal" style="margin-top:22px">
+    <div class="card"><h3 data-t="tsn1h"></h3><p data-t="tsn1p"></p></div>
+    <div class="card"><h3 data-t="tsn2h"></h3><p data-t="tsn2p"></p></div>
+    <div class="card"><h3 data-t="tsn3h"></h3><p data-t="tsn3p"></p></div>
+  </div>
+  <div class="card stamp-code reveal"><div class="bar"><span data-t="tsc_h"></span><span class="chip" style="margin-left:auto">nrfx · NCS v3.2.1</span></div><pre id="stampCode"></pre></div>
+</section>
+
+<section id="model">
+  <div class="reveal"><div class="eyebrow">05 · Model &amp; state</div><h2 data-t="mo_h"></h2><p class="lead" data-t="mo_p"></p></div>
+  <div class="model reveal">
+    <div class="card" style="padding:18px"><canvas id="fit"></canvas></div>
+    <div class="card ctrl">
+      <div><label><span data-t="c_s"></span> <b id="vS"></b></label><input type="range" id="rS" min="-40" max="40" step="0.5" value="-6"></div>
+      <div><label><span data-t="c_n"></span> <b id="vN"></b></label><input type="range" id="rN" min="0" max="600" step="10" value="150"></div>
+      <div><button class="btn" id="bO" data-t="c_o"></button></div>
+      <div class="read"><div><b id="oS">—</b><span data-t="c_rs"></span></div><div><b id="oR">—</b><span data-t="c_rr"></span></div></div>
+      <p style="font-size:12.5px;color:var(--dim)" data-t="c_note"></p>
+    </div>
+  </div>
+  <div class="card reveal" style="margin-top:22px;padding:26px 26px 12px">
+    <h3 data-t="fsm_h"></h3>
+    <svg class="fsm" viewBox="0 0 1080 190" style="width:100%;height:auto;margin-top:8px">
+      <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8d9098"/></marker></defs>
+      <g fill="rgba(255,255,255,.04)" stroke-width="1.4">
+        <rect x="30" y="50" width="170" height="56" rx="28" stroke="#8fa6c8"/><rect x="330" y="50" width="170" height="56" rx="28" stroke="#6fe3d0" fill="rgba(111,227,208,.08)"/>
+        <rect x="630" y="50" width="170" height="56" rx="28" stroke="#ffb86b"/><rect x="900" y="50" width="150" height="56" rx="28" stroke="#ff7d7d"/>
+      </g>
+      <text x="115" y="83" text-anchor="middle">WARMUP</text><text x="415" y="83" text-anchor="middle">LOCKED</text><text x="715" y="83" text-anchor="middle">HOLD</text><text x="975" y="83" text-anchor="middle">LOST</text>
+      <g stroke="#8d9098" stroke-width="1.3" fill="none" marker-end="url(#a2)"><path d="M200 78H326"/><path d="M500 70H626"/><path d="M626 90H504"/><path d="M800 78H896"/><path d="M975 106V150H115V110"/></g>
+      <text class="lab" x="263" y="68" text-anchor="middle" data-t="g1"></text>
+      <text class="lab" x="563" y="60" text-anchor="middle" data-t="g2"></text>
+      <text class="lab" x="563" y="108" text-anchor="middle" data-t="g3"></text>
+      <text class="lab" x="848" y="68" text-anchor="middle" data-t="g4"></text>
+      <text class="lab" x="545" y="168" text-anchor="middle" data-t="g5"></text>
+      <text class="lab" x="115" y="36" text-anchor="middle" data-t="g6"></text>
+      <text class="lab" x="415" y="36" text-anchor="middle" data-t="g7"></text>
+    </svg>
+  </div>
+</section>
+
+<section id="api">
+  <div class="reveal"><div class="eyebrow">06 · API reference</div><h2 data-t="ap_h"></h2><p class="lead" data-t="ap_p"></p></div>
+  <div class="filters" id="filters"></div>
+  <div class="api" id="apiList"></div>
+</section>
+
+<section id="use">
+  <div class="reveal"><div class="eyebrow">07 · Integration</div><h2 data-t="u_h"></h2><p class="lead" data-t="u_p"></p></div>
+  <div class="card use reveal">
+    <div class="bar"><button class="btn on" data-u="slave" data-t="u_s"></button><button class="btn" data-u="master" data-t="u_m"></button><span class="chip" style="margin-left:auto">#include "tsync.h"</span></div>
+    <pre id="code"></pre>
+  </div>
+</section>
+
+<section id="results">
+  <div class="reveal"><div class="eyebrow">08 · Measured results</div><h2 data-t="r_h"></h2><p class="lead" data-t="r_p"></p></div>
+  <div class="res-note reveal" data-t="r_note"></div>
+  <div class="tiles4 reveal" id="rtiles"></div>
+  <div class="card reveal" style="padding:28px;margin-top:22px"><h3 data-t="r_c1h"></h3><div class="cap" data-t="r_c1p" style="color:var(--muted);font-size:13px;margin:6px 0 18px;max-width:900px"></div>
+    <div class="legend"><span><i style="background:#35a895"></i><span data-t="r_lg1"></span></span><span><i style="background:#c98a4b"></i><span data-t="r_lg2"></span></span></div>
+    <div class="bars wide" id="rbars"></div><div class="src" data-t="r_c1s"></div></div>
+  <div class="limits reveal" id="rfind"></div>
+</section>
+
+<section id="limits">
+  <div class="reveal"><div class="eyebrow">09 · Contracts</div><h2 data-t="li_h"></h2></div>
+  <div class="limits reveal">
+    <div class="card"><b class="big">main loop</b><h3 data-t="l1h"></h3><p data-t="l1p"></p></div>
+    <div class="card"><b class="big">≈ 12 µs</b><h3 data-t="l2h"></h3><p data-t="l2p"></p></div>
+    <div class="card"><b class="big">ISR ✓ / ✗</b><h3 data-t="l3h"></h3><p data-t="l3p"></p></div>
+  </div>
+</section>
+<footer data-t="foot"></footer>
+</div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let li=0;                                   /* 0 = 中文, 1 = English */
+try{const q=new URLSearchParams(location.search).get('lang')||localStorage.getItem('tsync-lang');if(q==='en')li=1}catch(e){}
+const t=a=>a[li];
+
+/* ---------- 文案：[中文, English] ---------- */
+const T={
+n1:['架构','Architecture'],n2:['分工','Who does what'],n3:['对时流程','Sync flow'],n4:['模型与状态','Model & state'],n5:['函数参考','API'],n6:['接入示例','Integration'],n7:['约定','Contracts'],
+st:['.c 已实现 · 通过主机端仿真 · 尚未上板验证','.c implemented · passes host simulation · not yet verified on hardware'],
+h1:['让每块板子<br>活在<em>同一条时间轴</em>上','Put every board<br>on <em>one shared timeline</em>'],
+lead:['tsync 是一个与硬件、无线协议栈都无关的主从时间同步库。应用只需要把<b style="color:var(--text)">硬件锁存的时间戳</b>交给它，消息、配对、拟合和换算都由库完成。',
+      'tsync is a master–slave time synchronization library that is independent of both the hardware and the radio stack. The application only hands over <b style="color:var(--text)">hardware-latched timestamps</b>; messages, pairing, fitting and conversion are done by the library.'],
+f1:['对外函数','public functions'],f2:['请求 / 补报的长度','request / follow-up size'],f3:['应用提供的回调','callbacks from the app'],f4:['平台头文件依赖','platform headers needed'],
+a_h:['三层结构，库在中间','Three layers, the library in the middle'],
+a_p:['硬件产生时间戳，应用把它送进库；库不碰寄存器，也不收发无线包。点击任意一层查看它的职责。','Hardware produces timestamps and the application feeds them in. The library touches no registers and sends no packets. Click a layer to see what it is responsible for.'],
+a_ex:['展开层间距','Spread layers'],a_hint:['移动鼠标旋转 · 点击分层','Move the mouse to rotate · click a layer'],
+s_h:['哪些归库，哪些归应用','What the library does, what the application does'],
+s_p:['原则：换一颗芯片或换一种无线协议后还成立的逻辑，全部放进库。应用只剩下与硬件和收发直接相关的四件事。','The rule: any logic that still holds after you change the chip or the radio protocol lives in the library. The application is left with four things that are tied directly to hardware and transmission.'],
+s_lh:['tsync 库负责','The tsync library'],s_ls:['纯逻辑，nRF 与 Telink 共用同一份源码','Pure logic, one source shared by nRF and Telink'],
+s_ah:['仍然属于应用','Still the application'],s_as:['与芯片、协议栈、产品协议相关','Tied to the chip, the stack and the product protocol'],
+s_rule:['<b>应用只需要一个类型码。</b>把它放在库的消息前面，收到这个类型码的包就原样交给库。请求、取回、补报这三种消息由库用自己的第一个字节区分，应用不用解析。',
+        '<b>The application needs exactly one type code.</b> Put it in front of the library message and hand any packet with that code to the library unchanged. Request, poll and follow-up are told apart by the first byte of the library message; the application never parses it.'],
+fl_h:['一次对时的五步','One sync round in five steps'],
+fl_p:['所有平台都由 slave 发起。第 2、3 步是同一个应答包的两端：master 记下它发出的时刻，slave 记下它到达的时刻。第 4、5 步把 master 记下的时刻取回来。',
+      'The slave starts the exchange on every platform. Steps 2 and 3 are the two ends of the same acknowledgement: the master records when it left, the slave records when it arrived. Steps 4 and 5 bring the master’s recorded time back.'],
+q_s:['slave 从机','slave'],q_m:['master 主机','master'],
+q_1:['请求 <tspan class="mono" fill="#6fe3d0">seq=42</tspan>','request <tspan class="mono" fill="#6fe3d0">seq=42</tspan>'],
+q_ack:['应答 ACK（同一个包）','acknowledgement (one packet)'],
+q_2:['记录发送时刻 T₂','record send time T₂'],q_3:['记录接收时刻 T₃','record receive time T₃'],
+q_4:['取回 <tspan class="mono" fill="#6fe3d0">seq=42</tspan>','poll <tspan class="mono" fill="#6fe3d0">seq=42</tspan>'],
+q_5:['补报 <tspan class="mono" fill="#6fe3d0">seq=42, T₂</tspan>','follow-up <tspan class="mono" fill="#6fe3d0">seq=42, T₂</tspan>'],
+q_ms:['slave 侧库内记录','recorded in the library, slave side'],q_mm:['master 侧库内记录','recorded in the library, master side'],
+q_rx:['接收时刻 = T₃','receive time = T₃'],q_tx:['发送时刻 = T₂','send time = T₂'],q_tx5:['发送时刻 = T₂','send time = T₂'],q_pair:['配成一对 ✓','paired ✓'],
+x1h:['seq 为什么能防配错','Why seq prevents wrong pairs'],
+x1p:['请求的 ACK 丢了会重发，seq 不变，master 用最后一次的发送时刻覆盖旧值。取回和补报都带着同一个 seq，两端都要核对。迟到的、上一轮的补报会因为编号不符被丢弃（<code style="color:var(--bad)">TSYNC_E_SEQUENCE</code>）。',
+     'If the ACK of a request is lost the request is sent again with the same seq, and the master overwrites the old send time with the latest one. Poll and follow-up carry that same seq and both ends check it. A late follow-up or one from an earlier round is dropped because the number does not match (<code style="color:var(--bad)">TSYNC_E_SEQUENCE</code>).'],
+x2h:['为什么要单独取回','Why a separate poll'],
+x2p:['master 只有在应答发出之后才知道发送时刻，所以必须事后再告诉 slave。由 slave 主动取回，master 就不会擅自占用其他指令的应答通道。在 ESB 上补报可能要到下一次 ACK 才带回，库会按间隔自动重发取回，应用不用处理。',
+     'The master only knows the send time after the acknowledgement has left, so it has to tell the slave afterwards. Because the slave asks for it, the master never takes over the reply channel of other commands on its own. On ESB the follow-up may only come back with the next ACK; the library repeats the poll at an interval, and the application does not have to handle it.'],
+mo_h:['库在算什么','What the library computes'],
+mo_p:['两块晶振的频率有几个 ppm 的偏差，所以两块表的读数差会随时间沿一条直线漂移。库用最近 64 对观测拟合这条直线，之后任何本地时刻都能换算成主机时刻。',
+      'Two crystals differ by a few ppm, so the difference between the two clocks drifts along a straight line over time. The library fits that line to the latest 64 observation pairs; after that any local instant can be converted to master time.'],
+c_s:['真实频差','True frequency offset'],c_n:['时间戳抖动','Timestamp jitter'],c_o:['注入一个坏点','Inject an outlier'],c_rs:['拟合频差','Fitted offset'],c_rr:['残差 RMS','Residual RMS'],
+c_note:['演示数据为页面内随机生成，不是实测。坏点偏离预测过大时库返回 TSYNC_E_OUTLIER 并拒收。','The demo data is generated randomly in this page, not measured. An outlier too far from the prediction is rejected with TSYNC_E_OUTLIER.'],
+fsm_h:['状态机（slave）','State machine (slave)'],
+g1:['满 64 点且拟合合格','64 points and a valid fit'],g2:['一段时间没有新观测','no new observation for a while'],g3:['收到新观测','new observation'],g4:['太久 / 误差超限','too long / error over limit'],
+g5:['库自动丢弃模型，重新预热（连续拒收 8 次观测时也一样）','the library drops the model and warms up again (also after 8 rejected observations in a row)'],g6:['对时间隔 warmup_period_ms','round interval warmup_period_ms'],g7:['对时间隔 sync_period_ms','round interval sync_period_ms'],
+ap_h:['10 个函数','10 functions'],
+ap_p:['命名规则：<code>模块_动词_名词</code>；只属于一方的函数为 <code>tsync_slave_…</code> 或 <code>tsync_master_…</code>。点击卡片展开入参与约定。','Naming: <code>module_verb_noun</code>; functions that belong to one side are <code>tsync_slave_…</code> or <code>tsync_master_…</code>. Click a card for parameters and rules.'],
+u_h:['接入示例','Integration example'],
+u_p:['以 nRF54L15 + ESB 为例。<code>app_</code> 开头的函数和 <code>APP_TYPE_TSYNC</code> 由应用自己实现，示例中的周期取值仅作演示。','Based on nRF54L15 + ESB. Functions starting with <code>app_</code> and <code>APP_TYPE_TSYNC</code> are implemented by the application; the period values are for illustration only.'],
+u_s:['slave 从机','slave'],u_m:['master 主机','master'],
+li_h:['必须知道的三条约定','Three rules you must know'],
+l1h:['主循环里周期调用 tsync_feed_tick_ms','Call tsync_feed_tick_ms from the main loop'],
+l1p:['开机调用一次 <code>tsync_init_module</code>，之后在主循环里周期调用 <code>tsync_feed_tick_ms</code>，传入距上次调用过了多少毫秒。库只有一个会回卷的计数器，长时间没被调用时会把过期的模型误当成新的；有了这个毫秒时间，库就能知道距最后一次时间对齐过了多久。掉帧、断链、主机重启、休眠都由库自己恢复，应用不需要通知库。',
+     'Call <code>tsync_init_module</code> once at boot, then call <code>tsync_feed_tick_ms</code> periodically from the main loop with the milliseconds since the previous call. The library only has a wrapping counter, so after a long silence an old model can look fresh; with this millisecond time it knows how long ago the last alignment was. Frame loss, link loss, a master restart and sleep are handled by the library itself; the application never has to notify it.'],
+l2h:['主从固定偏差不补偿','The fixed master-to-slave offset is not compensated'],
+l2p:['三板实测中，两台从机的共同秒边沿都比主机晚约 12.3 µs，原因尚未定位。库不补偿这个偏移：主机不使用它，同型号从机之间相互抵消。混用不同芯片或要求主从绝对对齐时需另行标定。',
+     'In a three-board measurement both slaves produced their common-second edge about 12.3 µs later than the master; the cause has not been identified. The library does not compensate for it: the master does not use it and it cancels between slaves of the same model. Mixing chips or requiring absolute master-to-slave alignment needs a separate calibration.'],
+l3h:['拟合只在线程里做','Fitting runs in thread context only'],
+l3p:['只做记录和整数换算的函数可以在中断里调用；<code>tsync_slave_decode_rx_payload</code> 会遍历窗口做拟合，<code>tsync_slave_encode_tx_payload</code> 负责调度，两者只能在线程里调用。共享数据由配置里的两个锁回调保护。',
+     'Functions that only record data or do integer conversion may be called from an interrupt. <code>tsync_slave_decode_rx_payload</code> walks the window to fit and <code>tsync_slave_encode_tx_payload</code> does the scheduling; both are thread-only. Shared data is protected by the two lock callbacks in the configuration.'],
+n8:['实测结果','Results'],
+r_c1h:['ESB 与其它协议：物理边沿和模型残差放在一起看','ESB and the other protocols: physical edges and model residuals side by side'],
+r_c1p:['全部换算成 ns，共用同一刻度。前四组是模型残差（无线观测与拟合线的偏差），最后一组是逻辑分析仪量到的两台从机引脚边沿差。没有画出的条表示该协议没有这项数据。','Everything is in ns on one shared scale. The first four groups are model residuals (how far radio observations fall from the fit); the last group is the edge difference between two slave pins measured with a logic analyzer. A missing bar means that protocol has no such data.'],
+r_lg1:['ESB（2026-12-02，已筛掉异常应答）','ESB (2026-12-02, abnormal acknowledgements filtered out)'],
+r_lg2:['BLE、802.15.4（2026-11-18，未做筛选）','BLE, 802.15.4 (2026-11-18, no filtering)'],
+r_c1s:['口径不同，不能直接排名次：ESB 的拟合 RMS 是 150 s 内各 64 点窗口 RMS 的中位数，左、右从各一个；其它协议是双板、40 ms 周期、每轮 120 s 的整轮数值，测于筛选实现之前。ESB 没有保存预测 RMS、P99 和最大残差；BLE 和 802.15.4 没有做引脚边沿实测。开源 BLE：开源控制器，首包 ADDRESS 硬件锁存。Nordic SDC：控制器给出的连接锚点。802.15.4：同一数据帧的收发帧尾。','The methods differ, so this is not a ranking: the ESB fit RMS is the median of the 64-point window RMS over 150 s, one value per slave; the other protocols are whole-run values from two boards at a 40 ms period, 120 s per run, measured before the filter existed. No prediction RMS, P99 or maximum residual was saved for ESB; no pin-edge measurement was made for BLE or 802.15.4. Open BLE: open-source controller, ADDRESS of the first packet latched in hardware. Nordic SDC: connection anchor reported by the controller. 802.15.4: frame end of the same data frame on both sides.'],
+r_h:['在 nRF54L15 上实测到什么程度','What was measured on the nRF54L15'],
+r_p:['同一秒让两块板各自翻转一根引脚，用逻辑分析仪看两个边沿差多少，这是最直接的验收方式。库会筛掉异常的应答，所以这里给出的都是筛选后的数值，并附上采集条件。','Let two boards each toggle a pin in the same second and look at the two edges with a logic analyzer: that is the most direct acceptance test. The library filters out abnormal acknowledgements, so the values here are all after filtering and come with their capture conditions.'],
+r_note:['<b>数据来源。</b>以下结果测自现有的 ESB 固件（工程 ESB_BLE_IMU_nRF54L15，tsync 的算法原型），硬件为 nRF54L15，ESB 1 Mbps。它们不是 tsync 库本身的测试结果；库目前只通过了主机端仿真，上板后需要按相同口径复测。','<b>Where the data comes from.</b> These results were measured with the existing ESB firmware (project ESB_BLE_IMU_nRF54L15, the algorithm prototype of tsync) on nRF54L15 with ESB at 1 Mbps. They are not test results of the tsync library itself; the library has only passed a host-side simulation so far and has to be measured again the same way on hardware.'],
+n9:['时间戳采集','Timestamps'],
+ts_h:['怎样拿到精确的事件时间戳','How to get an exact event timestamp'],
+ts_p:['对时精度取决于时间戳本身准不准。办法只有一个：让硬件在事件发生的那一刻把计数锁存下来，CPU 事后再去读。下面以 nRF54L15 为例；换成 Telink 等平台时，用该平台等效的硬件捕获。',
+      'Sync accuracy is only as good as the timestamps. There is one way to get them right: let hardware latch the count at the instant of the event and have the CPU read it afterwards. The example is the nRF54L15; on Telink or another platform, use that platform’s equivalent hardware capture.'],
+tw_h:['同一个事件，两种取时间戳的办法','One event, two ways to timestamp it'],
+tw_p:['在中断里读计数，读到的是「CPU 进到中断的时刻」，不是事件的时刻。硬件锁存把这段延迟整个去掉了。','Reading the counter in an interrupt gives you the moment the CPU got there, not the moment of the event. A hardware latch removes that delay entirely.'],
+wy_ev:['事件发生（ADDRESS / DRDY）','The event (ADDRESS / DRDY)'],
+wy_a:['软件读计数','Read in software'],wy_as:['进中断后再读 TIMER','read the TIMER inside the ISR'],
+wy_band:['中断延迟：微秒级，每次不同','Interrupt latency: microseconds, different every time'],
+wy_ard:['在这里才读到','read happens here'],
+wy_ae:['误差 = 中断延迟','error = interrupt latency'],
+wy_b:['硬件锁存','Latch in hardware'],wy_bs:['DPPI 触发 TIMER 捕获','DPPI triggers a TIMER capture'],
+wy_latch:['此刻计数已锁存进 CC[n]','count latched into CC[n] right here'],
+wy_rd:['CPU 稍后读出','CPU reads later'],
+wy_be:['只剩 1 tick 的量化（16 MHz 时 62.5 ns）','only 1 tick of quantization left (62.5 ns at 16 MHz)'],
+wy_note:['示意图，不是实测数据。CPU 读得早或晚，读到的都是同一个锁存值。','Illustration, not measured data. Whether the CPU reads early or late, it reads the same latched value.'],
+tc_h:['硬件怎么连，值从哪里读','How the hardware is wired and where the value is read'],
+tc_p:['一个 32 位 TIMER 作为本地时间轴，每种用途占一个 CC 通道。点下面的卡片切换场景。通道号是示例，可以按工程调整，但同一个 CC 不能兼作两种用途。','One 32-bit TIMER is the local time axis and each use takes its own CC channel. Click a card below to switch scenario. Channel numbers are examples and can change per project, but one CC must not serve two purposes.'],
+cp_cnt:['计数器 · 16 MHz · 32 位','COUNTER · 16 MHz · 32 bit'],cp_dom:['RADIO 电源域','RADIO power domain'],cp_bridge:['跨域桥','domain bridge'],
+cp_c0:['ACK 的 ADDRESS 时刻','ADDRESS instant of the ACK'],cp_c1:['DRDY 边沿时刻','DRDY edge instant'],cp_c2:['当前计数','current count'],cp_c3:['比较值（输出）','compare value (output)'],
+cp_rd:['CPU 读出','CPU reads'],cp_set:['写入比较值','write compare value'],cp_cpu:['软件触发一次捕获','software-triggered capture'],cp_drdy:['IMU DRDY 上升沿','IMU DRDY rising edge'],cp_pin:['COMPARE[3] → GPIOTE → 引脚','COMPARE[3] → GPIOTE → pin'],
+ts_rule:['<b>捕获值存在 TIMER 的 CC[n] 寄存器里。</b>DPPI 只把事件送到 TIMER，不保存数值；捕获本身也不产生中断，所以要在事件所属外设的回调里（ESB 回调、DRDY 中断）读出 CC[n]，再作为参数传给库。库不读任何寄存器，也没有平台移植文件：TIMER 和 DPPI 由应用直接配置。',
+         '<b>The captured value lives in the TIMER’s CC[n] register.</b> DPPI only delivers the event to the TIMER and stores nothing. The capture raises no interrupt either, so read CC[n] in the callback of the peripheral that owns the event (the ESB callback, the DRDY interrupt) and pass it to the library. The library reads no registers and ships no platform port: the application configures the TIMER and DPPI itself.'],
+tsn1h:['读取时机决定拿到哪一个包','When you read decides which packet you get'],
+tsn1p:['每收发一个包都会触发 ADDRESS，请求、ACK、取回共用 CC[0]，后一次会覆盖前一次。要在 ACK 那次捕获之后、下一个包之前读出。ESB 原型在驱动钩子里读：slave 在 ACK 接收成功时，master 在 ACK 发送完成时。读错也不会混进拟合，库只采用请求那次的 ACK。','ADDRESS fires on every packet; request, ACK and poll share CC[0] and each capture overwrites the last. Read after the ACK capture and before the next packet. The ESB prototype reads in driver hooks: the slave when the ACK is received successfully, the master when the ACK has been sent. A stray read never reaches the fit: the library uses only the ACK of a request.'],
+tsn2h:['RADIO 与 TIMER 不在同一个域','RADIO and the TIMER are in different domains'],
+tsn2p:['在 nRF54L15 上，RADIO 和 TIMER21 不在同一个电源域，DPPI 通道要经 PPIB 桥接。ESB 已经为 ADDRESS 发布了一个通道，应用复用这个通道，只多接 TIMER 捕获这一个订阅端。','On the nRF54L15 the RADIO and TIMER21 are in different power domains, so the DPPI channel is bridged through PPIB. ESB already publishes ADDRESS on a channel; the application reuses it and only adds one subscriber, the TIMER capture.'],
+tsn3h:['时钟要一直准','The clock has to stay accurate'],
+tsn3p:['TIMER 的计数时钟要始终由 HFXO 提供。如果中途切到 RC 时钟，计数频率就会不准，拟合出来的模型也就不可信。<code>tick_hz</code> 要和 TIMER 的实际频率一致，<code>counter_bits</code> 填 32。','The TIMER must be clocked from the HFXO the whole time. If it drops to the RC oscillator, the count rate is wrong and so is the fitted model. <code>tick_hz</code> must match the real TIMER frequency, and <code>counter_bits</code> is 32.'],
+tsc_h:['应用侧写法（nRF54L15，直接用 nrfx）','Application code (nRF54L15, plain nrfx)'],
+foot:['tsync · include/tsync.h · 文档与头文件不一致时以头文件为准','tsync · include/tsync.h · if this page and the header disagree, the header wins']};
+
+/* ---------- Hero：两条时间轴对齐的 3D 螺旋 ---------- */
+(()=>{const c=$('#helix'),x=c.getContext('2d');let W,H,D=Math.min(devicePixelRatio||1,2);
+const fit=()=>{W=c.clientWidth;H=c.clientHeight;c.width=W*D;c.height=H*D;x.setTransform(D,0,0,D,0,0)};fit();addEventListener('resize',fit);
+const N=74;
+function frame(tm){x.clearRect(0,0,W,H);const TT=tm/1000,rot=TT*.45,R=Math.min(W,H)*.2,cx=W/2,cy=H/2,span=H*.86,pts=[];
+  for(let i=0;i<N;i++){const u=i/(N-1),y=(u-.5)*span,a=u*7.2+rot,lock=Math.min(1,Math.max(0,(u-.18)/.5)),ph=Math.PI*(1-lock)*(.55+.12*Math.sin(TT*.7));
+    for(const s of[0,1]){const ang=a+(s?Math.PI+ph:0),X=Math.cos(ang)*R,Z=Math.sin(ang)*R,p=620/(620+Z+R);pts.push({s,i,lock,x:cx+X*p,y:cy+y*p,z:Z,p})}}
+  for(let i=0;i<N;i+=2){const a=pts[i*2],b=pts[i*2+1];x.strokeStyle=`rgba(111,227,208,${.05+.3*a.lock})`;x.lineWidth=1;x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.stroke()}
+  pts.sort((a,b)=>b.z-a.z);
+  for(const q of pts){const al=.25+.75*(1-(q.z+R)/(2*R)),r=(q.s?2.5:3.1)*q.p;x.fillStyle=q.s?`rgba(255,184,107,${al})`:`rgba(111,227,208,${al})`;x.beginPath();x.arc(q.x,q.y,r,0,7);x.fill()}
+  x.font='11px ui-monospace,Menlo,monospace';x.fillStyle='rgba(141,144,152,.9)';x.fillText('WARMUP',cx+R+44,cy-span*.36);x.fillText('LOCKED',cx+R+44,cy+span*.3);
+  x.fillStyle='rgba(111,227,208,.9)';x.fillText('● master tick',16,H-34);x.fillStyle='rgba(255,184,107,.9)';x.fillText('● slave tick',16,H-16);
+  if(!reduce)requestAnimationFrame(frame)}
+requestAnimationFrame(frame)})();
+
+/* ---------- 3D 架构 ---------- */
+const TILES={
+ hw:[[['定时器','Timer'],'32-bit count'],[['RADIO','RADIO'],'ADDRESS event'],[['GPIO / IMU','GPIO / IMU'],'DRDY']],
+ lib:[[['消息与配对','Messages & pairing'],'request · poll · followup'],[['对时调度','Round scheduling'],'period · retry · timeout'],[['计数展开','Count extension'],'32 → 64 bit'],
+      [['直线拟合','Line fitting'],'model'],[['状态机','State machine'],'warmup → locked'],[['时间换算','Conversion'],'local ⇄ common']],
+ app:[[['硬件锁存','Hardware latch'],'DPPI capture'],[['三个回调','Three callbacks'],'read · lock · unlock'],[['一个类型码','One type code'],'APP_TYPE_TSYNC'],
+      [['无线收发','Radio TX / RX'],'ESB / Telink'],[['转交时间戳','Pass timestamps'],'set_*_timestamp'],[['入网 / TDMA','Join / TDMA'],'session']]};
+const LAYERS={
+ app:{t:['应用层','Application'],c:'app',d:['只保留与芯片和收发直接相关的工作。它是库的唯一调用者：把硬件捕获值和收到的 tsync 包交给库，把库给出的消息发出去。','Keeps only the work tied directly to the chip and to transmission. It is the only caller of the library: it hands in hardware captures and received tsync packets, and sends out the messages the library produces.'],
+  l:[[['硬件锁存时间戳','Latch timestamps in hardware'],['nRF：DPPI 把 RADIO.ADDRESS 接到 TIMER 捕获；Telink：用它自己的机制','nRF: DPPI routes RADIO.ADDRESS to a TIMER capture; Telink: its own mechanism']],
+     [['三个回调','Three callbacks'],['read_count、lock_irq、unlock_irq','read_count, lock_irq, unlock_irq']],
+     [['一个类型码','One type code'],['收到这个类型的包就原样交给库','hand packets of this type to the library unchanged']],
+     [['发送库给出的消息','Send what the library produces'],['slave 周期调用 encode_tx_payload；master 发回 reply','the slave calls encode_tx_payload periodically; the master sends back the reply']],
+     [['转交 ACK 的捕获值','Pass ACK captures'],['tsync 包的 ACK 一律交给 set_rx_timestamp / set_tx_timestamp','every ACK of a tsync packet goes to set_rx_timestamp / set_tx_timestamp']]],
+  io:['向下交给库：硬件计数值、收到的 tsync 消息。向上从库得到：要发送的消息、换算结果、状态。','Down to the library: hardware counts and received tsync messages. Up from the library: messages to send, conversion results, status.']},
+ lib:{t:['tsync 库','tsync library'],c:'lib',d:['只有逻辑，没有寄存器，也没有无线调用。状态保存在库内部（单例），接口不带句柄，全部使用整数。','Logic only: no registers and no radio calls. State is kept inside the library (a singleton), the interface has no handle and uses integers throughout.'],
+  l:[[['消息与配对','Messages and pairing'],['生成、解析并区分请求、取回、补报；按 seq 配对','builds, parses and distinguishes request, poll and follow-up; pairs by seq']],
+     [['对时调度','Round scheduling'],['何时请求、何时取回、重发间隔、超时','when to request, when to poll, repeat interval, timeout']],
+     [['判断有效时间戳','Choosing the valid timestamp'],['只采用请求那一个 ACK，其余忽略','uses only the ACK of the request and ignores the rest']],
+     [['计数展开','Count extension'],['通过 read_count 读计数，展开成 64 位 tick','reads the counter through read_count and extends it to a 64-bit tick']],
+     [['拟合、状态机、换算','Fit, state machine, conversion'],['64 点窗口；本地 tick ⇄ 共同 tick','64-point window; local tick ⇄ common tick']]],
+  io:['依赖只有 <stdint.h>、<stdbool.h>，以及应用在配置里给的三个回调。','Depends only on <stdint.h>, <stdbool.h> and the three callbacks the application puts in the configuration.']},
+ hw:{t:['硬件','Hardware'],c:'hw',d:['库看不到这一层。时间戳的精度完全来自这里：事件发生的瞬间由硬件把计数锁进寄存器，CPU 事后再读，中断延迟不会进入测量。','The library never sees this layer. All timestamp accuracy comes from here: hardware latches the count into a register at the instant of the event and the CPU reads it later, so interrupt latency never enters the measurement.'],
+  l:[[['定时器','Timer'],['自由运行的计数器，频率即 tick_hz','a free-running counter; its frequency is tick_hz']],
+     [['RADIO 事件','RADIO event'],['应答包的固定位置（nRF 为 ADDRESS）触发捕获','a fixed point in the acknowledgement (ADDRESS on nRF) triggers the capture']],
+     [['GPIO / IMU','GPIO / IMU'],['DRDY 边沿捕获、比较输出共同时刻边沿','DRDY edge capture; compare output for edges at a common instant']]],
+  io:['应用读出捕获寄存器的值，原样交给库。','The application reads the capture register and passes the value to the library as it is.']}};
+let curLayer='lib',marked=false;
+function showLayer(k,mark=true){curLayer=k;marked=mark;const L=LAYERS[k];
+  $('#detail').innerHTML=`<div class="tabs">${Object.entries(LAYERS).map(([q,v])=>`<button class="btn ${q===k?'on':''}" data-k="${q}">${t(v.t)}</button>`).join('')}</div>
+   <h3 style="color:var(--${L.c})">${t(L.t)}</h3><p>${t(L.d)}</p><ul>${L.l.map(([a,b])=>`<li><span class="dot" style="background:var(--${L.c})"></span><div><b>${t(a)}</b><span>${t(b)}</span></div></li>`).join('')}</ul>
+   <div class="io">${t(L.io).replace(/</g,'&lt;')}</div>`;
+  const ord=['hw','lib','app'],ki=mark?ord.indexOf(k):-9;$$('.slab').forEach(s=>{const i=ord.indexOf(s.dataset.k);s.classList.toggle('dimmed',ki>=0&&i<ki);s.classList.toggle('ghost',ki>=0&&i>ki)});
+  $$('#detail [data-k]').forEach(b=>b.onclick=()=>showLayer(b.dataset.k))}
+$$('.slab').forEach(s=>s.onclick=()=>showLayer(s.dataset.k));
+const scene=$('#scene'),stack=$('#stack');
+scene.addEventListener('mousemove',e=>{const r=scene.getBoundingClientRect(),dx=(e.clientX-r.left)/r.width-.5,dy=(e.clientY-r.top)/r.height-.5;
+  stack.style.setProperty('--rx',(57-dy*14)+'deg');stack.style.setProperty('--rz',(-38+dx*22)+'deg')});
+scene.addEventListener('mouseleave',()=>{stack.style.removeProperty('--rx');stack.style.removeProperty('--rz')});
+$('#explode').onclick=e=>{const on=e.currentTarget.classList.toggle('on');stack.style.setProperty('--gap',on?'34px':'0px')};
+
+/* ---------- 分工 ---------- */
+const APP4=[[['硬件锁存 + 三个回调','Hardware latch + three callbacks'],['让硬件在应答包的固定位置锁存计数；提供读计数、关中断、开中断三个函数。','Let hardware latch the count at a fixed point of the acknowledgement; provide three functions: read the counter, disable and restore interrupts.']],
+ [['一个类型码','One type code'],['给 tsync 分配一个类型码。收到这个类型的包，原样交给库。','Assign one type code to tsync. Hand any packet of that type to the library unchanged.']],
+ [['发出库给的消息','Send what the library gives'],['slave 周期调用 encode_tx_payload，有就发；master 把库写出的回复发回去。','The slave calls encode_tx_payload periodically and sends if there is something; the master sends back the reply the library wrote.']],
+ [['转交捕获值','Pass the capture'],['tsync 包被确认后，把捕获寄存器的值交给 set_rx_timestamp / set_tx_timestamp。哪一个有效由库判断。','When a tsync packet is acknowledged, pass the capture register value to set_rx_timestamp / set_tx_timestamp. The library decides which one counts.']]];
+const L_LIB=[['三种消息的生成、解析和区分；seq 配对','Building, parsing and distinguishing the three messages; pairing by seq'],['何时请求、何时取回，重发间隔和超时','When to request and when to poll, repeat interval and timeout'],
+ ['判断哪一个 ACK 的时间戳有效','Deciding which ACK timestamp counts'],['读计数器并展开成 64 位 tick','Reading the counter and extending it to a 64-bit tick'],
+ ['64 点窗口拟合、坏点拒收、模型发布','Fitting a 64-point window, rejecting outliers, publishing the model'],['状态机，以及本地 tick 与共同 tick 的换算','The state machine and conversion between local and common ticks']];
+const L_APP=[['无线收发、重传、TDMA 窗口','Radio transmission, retransmission, TDMA windows'],['ESB 的 ACK payload 队列管理','Managing the ESB ACK payload queue'],['节点号到 peer 编号的映射','Mapping node numbers to peer indexes'],
+ ['入网引导、会话起点','Network joining and the session epoch'],['比较寄存器与共同时刻的硬件输出','Compare registers and hardware output at a common instant'],['遥测上报（数据来自 tsync_get_status）','Telemetry (data comes from tsync_get_status)']];
+
+/* ---------- 对时流程 ---------- */
+const STEPS=[
+ {t:['从机请求','The slave requests'],d:['库判断到了对时时间，生成一个新的 seq，写出 3 字节的「请求」。应用加上类型码后发出。','The library decides a round is due, generates a new seq and writes the 3-byte request. The application prefixes its type code and sends it.'],
+  l:[['<code>tsync_slave_encode_tx_payload</code> 决定时机、生成 seq、写出请求','<code>tsync_slave_encode_tx_payload</code> decides when, generates seq and writes the request']],
+  a:[['周期调用 encode_tx_payload，返回 TSYNC_OK 就加类型码发出','Call encode_tx_payload periodically; when it returns TSYNC_OK, prefix the type code and send']],x:[158,522,96]},
+ {t:['主机应答，并记录发送时刻','The master acknowledges and records the send time'],d:['master 收到请求后回一个应答包。这个包不带对时内容，它离开天线的瞬间由硬件锁存，这就是发送时刻 T₂。','On receiving the request the master returns an acknowledgement. It carries no sync content; the instant it leaves the antenna is latched by hardware. That is the send time T₂.'],
+  l:[['<code>tsync_master_decode_rx_payload</code> 认出这是请求，记下 seq','<code>tsync_master_decode_rx_payload</code> recognizes the request and records seq'],['<code>tsync_master_set_tx_timestamp</code> 把捕获值展开并记为 T₂','<code>tsync_master_set_tx_timestamp</code> extends the capture and stores it as T₂']],
+  a:[['把收到的 tsync 包交给库','Hand the received tsync packet to the library'],['应答发完后把捕获寄存器的值交给库','After the acknowledgement is sent, pass the capture register value to the library']],x:[522,340,176]},
+ {t:['从机收到应答，并记录接收时刻','The slave receives the acknowledgement and records the receive time'],d:['同一个应答包到达 slave，硬件在相同的位置锁存，这就是接收时刻 T₃。T₂ 和 T₃ 描述的是同一个物理事件，分别来自两块表。','The same acknowledgement reaches the slave and hardware latches at the same point of the packet. That is the receive time T₃. T₂ and T₃ describe one physical event, read on two different clocks.'],
+  l:[['<code>tsync_slave_set_rx_timestamp</code> 把捕获值展开并记为 T₃','<code>tsync_slave_set_rx_timestamp</code> extends the capture and stores it as T₃'],['库只采用请求的应答，其余返回 TSYNC_IGNORED','The library uses only the acknowledgement of a request; others return TSYNC_IGNORED']],
+  a:[['确认收到应答后，把捕获寄存器的值交给库','Once the acknowledgement is confirmed, pass the capture register value to the library']],x:[340,158,176]},
+ {t:['从机请求取回','The slave polls'],d:['slave 还不知道 T₂。库在记下 T₃ 之后，下一次 encode_tx_payload 就会给出「取回」，带着同一个 seq。','The slave does not know T₂ yet. Once T₃ is recorded, the next call to encode_tx_payload returns a poll carrying the same seq.'],
+  l:[['<code>tsync_slave_encode_tx_payload</code> 自动给出取回','<code>tsync_slave_encode_tx_payload</code> produces the poll automatically'],['没拿到补报时每隔 TSYNC_POLL_INTERVAL_MS 重发，超时后放弃本轮','Repeats every TSYNC_POLL_INTERVAL_MS until the follow-up arrives; gives up the round on timeout']],
+  a:[['和第 1 步完全一样：有消息就加类型码发出','Exactly the same as step 1: if there is a message, prefix the type code and send']],x:[158,522,256]},
+ {t:['主机发回第 2 步的发送时刻','The master returns the send time from step 2'],d:['master 核对 seq 后，把 T₂ 写进「补报」发回。slave 收到后与自己记下的 T₃ 配成一对观测，加入窗口并拟合。','After checking seq the master writes T₂ into the follow-up and sends it back. The slave pairs it with its own T₃ into one observation, adds it to the window and fits.'],
+  l:[['<code>tsync_master_decode_rx_payload</code> 认出这是取回，核对 seq，把补报写进 reply','<code>tsync_master_decode_rx_payload</code> recognizes the poll, checks seq and writes the follow-up into reply'],['<code>tsync_slave_decode_rx_payload</code> 核对 seq → 配对 (T₃, T₂) → 拟合 → 更新状态','<code>tsync_slave_decode_rx_payload</code> checks seq → pairs (T₃, T₂) → fits → updates the state']],
+  a:[['master：reply 非空就加类型码发回（ESB：预装为 ACK payload）','Master: if reply is not empty, prefix the type code and send it back (ESB: preload as ACK payload)'],['slave：把收到的 tsync 包交给库（在线程里）','Slave: hand the received tsync packet to the library (in thread context)']],x:[522,158,326]}];
+let cur=0,auto=null;
+function setStep(i){cur=i;const S=STEPS[i];
+  $$('#seq g.st').forEach(g=>{const n=+g.dataset.s-1,al=g.dataset.also?+g.dataset.also-1:-1;g.classList.toggle('cur',n===i||al===i);g.classList.toggle('done',n<i&&al!==i)});
+  $$('#seq g.mem').forEach(g=>g.classList.toggle('on',i>=+g.dataset.from-1));
+  $$('#steps .btn[data-i]').forEach(b=>b.classList.toggle('on',+b.dataset.i===i));
+  $('#panel').innerHTML=`<div class="n">STEP ${i+1} / ${STEPS.length}</div><h3>${t(S.t)}</h3><p>${t(S.d)}</p>
+   <div class="col l"><h4>${t(['库负责','Library'])}</h4>${S.l.map(v=>`<div>${t(v)}</div>`).join('')}</div>
+   <div class="col a"><h4>${t(['应用负责','Application'])}</h4>${S.a.map(v=>`<div>${t(v)}</div>`).join('')}</div>`;
+  const p=$('#pkt');if(!reduce){const[x1,x2,y]=S.x,t0=performance.now();p.setAttribute('opacity',1);p.setAttribute('cy',y);
+    (function mv(tm){if(cur!==i)return;const k=Math.min(1,(tm-t0)/900),e=1-Math.pow(1-k,3);p.setAttribute('cx',x1+(x2-x1)*e);if(k<1)requestAnimationFrame(mv);else p.setAttribute('opacity',0)})(t0)}}
+function stopAuto(){clearInterval(auto);auto=null;renderSteps()}
+function renderSteps(){$('#steps').innerHTML=STEPS.map((_,i)=>`<button class="btn ${i===cur?'on':''}" data-i="${i}">${i+1}</button>`).join('')+`<button class="btn ${auto?'on':''}" id="play" style="margin-left:auto">${auto?t(['暂停','Pause']):t(['自动播放','Autoplay'])}</button>`;
+  $$('#steps .btn[data-i]').forEach(b=>b.onclick=()=>{clearInterval(auto);auto=null;setStep(+b.dataset.i);renderSteps()});
+  $('#play').onclick=()=>{if(auto)return stopAuto();setStep((cur+1)%5);auto=setInterval(()=>setStep((cur+1)%5),3000);renderSteps()}}
+
+/* ---------- 拟合演示 ---------- */
+let drawFit=()=>{};
+(()=>{const c=$('#fit'),x=c.getContext('2d');let pts=[],out=null,seed=7;
+const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296},gauss=()=>{let s=0;for(let i=0;i<6;i++)s+=rnd();return (s-3)/.707};
+function gen(){const sk=+$('#rS').value,nz=+$('#rN').value;seed=7;pts=[];
+  for(let i=0;i<64;i++){const tt=i*2.6/63+rnd()*.01;pts.push([tt,sk*1000*tt+gauss()*nz])}
+  $('#vS').textContent=sk.toFixed(1)+' ppm';$('#vN').textContent=nz+' ns';draw()}
+function draw(){const D=Math.min(devicePixelRatio||1,2),W=c.clientWidth,H=c.clientHeight;c.width=W*D;c.height=H*D;x.setTransform(D,0,0,D,0,0);
+  let mx=0,my=0;pts.forEach(p=>{mx+=p[0];my+=p[1]});mx/=64;my/=64;let sxx=0,sxy=0;pts.forEach(p=>{sxx+=(p[0]-mx)**2;sxy+=(p[0]-mx)*(p[1]-my)});
+  const k=sxy/sxx,b=my-k*mx;let se=0;pts.forEach(p=>se+=(p[1]-(k*p[0]+b))**2);const rms=Math.sqrt(se/64);
+  $('#oS').textContent=(k/1000).toFixed(2)+' ppm';$('#oR').textContent=rms.toFixed(0)+' ns';
+  const all=pts.map(p=>p[1]).concat(out?[out[1]]:[]),lo=Math.min(...all,-500),hi=Math.max(...all,500),pad=(hi-lo)*.12;
+  const L=64,R=18,Tp=30,B=38,X=v=>L+(W-L-R)*v/2.7,Y=v=>Tp+(H-Tp-B)*(1-(v-lo+pad)/(hi-lo+2*pad));
+  x.clearRect(0,0,W,H);x.font='11px ui-monospace,Menlo,monospace';x.strokeStyle='rgba(255,255,255,.06)';x.fillStyle='#5b5e66';
+  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);x.beginPath();x.moveTo(L,y);x.lineTo(W-R,y);x.stroke();x.textAlign='right';x.fillText((v/1000).toFixed(1)+' µs',L-8,y+4)}
+  x.textAlign='center';for(let v=0;v<=2.5;v+=.5)x.fillText(v.toFixed(1)+' s',X(v),H-14);
+  x.textAlign='left';x.fillStyle='#8d9098';x.fillText(t(['主机时间 − 本地时间（相对锚点）','master time − local time (relative to the anchor)']),L,16);
+  x.strokeStyle='rgba(111,227,208,.9)';x.lineWidth=1.6;x.beginPath();x.moveTo(X(0),Y(b));x.lineTo(X(2.7),Y(k*2.7+b));x.stroke();
+  x.fillStyle='rgba(255,184,107,.95)';pts.forEach(p=>{x.beginPath();x.arc(X(p[0]),Y(p[1]),2.6,0,7);x.fill()});
+  if(out){x.fillStyle='#ff7d7d';x.beginPath();x.arc(X(out[0]),Y(out[1]),5,0,7);x.fill();x.textAlign='right';x.fillText(t(['拒收','rejected'])+' · TSYNC_E_OUTLIER',X(out[0])-12,Y(out[1])+4)}}
+$('#rS').oninput=$('#rN').oninput=()=>{out=null;gen()};
+$('#bO').onclick=()=>{const sk=+$('#rS').value;out=[2.64,sk*1000*2.64+(sk<=0?1:-1)*(1500+ +$('#rN').value*6)];draw()};
+addEventListener('resize',draw);drawFit=draw;gen()})();
+
+/* ---------- API ---------- */
+const G=[['通用','Common'],['slave','slave'],['master','master']];
+const API=[
+ {g:0,n:'tsync_init_module',isr:0,d:['初始化模块并清空全部状态。开机时调用一次，之后不需要再调用。','Initializes the module and clears all state. Call it once at boot; it never has to be called again.'],
+  s:'int32_t tsync_init_module(const tsync_config_t *config);',
+  p:[['config','const tsync_config_t *',['角色、tick_hz、counter_bits、sequence_seed、两个对时周期、三个回调','role, tick_hz, counter_bits, sequence_seed, two round periods, three callbacks']]],
+  r:['TSYNC_OK；config 或 read_count 为空、tick_hz 为 0、counter_bits 越界、slave 周期为 0，或锁回调只给了一个时返回 TSYNC_E_PARAM','TSYNC_OK; TSYNC_E_PARAM if config or read_count is NULL, tick_hz is 0, counter_bits is out of range, a slave period is 0, or only one lock callback is given'],
+  o:['sequence_seed 每次初始化都传入随机数，防止重启后与 master 上的旧记录同号。两个锁回调同时为 NULL 表示应用保证只在单一上下文中使用本模块。','Pass a random sequence_seed on every initialization so that a reboot does not collide with an old record on the master. Both lock callbacks NULL means the application guarantees single-context use.']},
+ {g:0,n:'tsync_feed_tick_ms',isr:0,d:['喂给库距上一次调用经过的毫秒数。应用在主循环里周期调用，库用它判断模型是否过期。','Feeds the library the milliseconds that passed since the previous call. Call it periodically from the main loop; the library uses it to tell whether the model is stale.'],
+  s:'int32_t tsync_feed_tick_ms(uint32_t interval_ms);',
+  p:[['interval_ms','uint32_t',['距上一次调用经过的毫秒数，用与硬件计数器无关的时钟测量（系统运行时间、RTC）。','milliseconds since the previous call, measured with a clock independent of the hardware counter (system uptime, RTC).']]],
+  r:['TSYNC_OK；未初始化返回 TSYNC_E_STATE','TSYNC_OK; TSYNC_E_STATE if not initialized'],
+  o:['库把间隔累加成一个全局毫秒时间戳，并记下最后一次时间对齐时的值。两者相差超过 5 s，slave 就丢弃模型，状态变为 LOST，重新预热。精度要求很低，差几十毫秒没有影响。','The library adds the intervals up into a global millisecond timestamp and remembers its value at the last alignment. When the two are more than 5 s apart, the slave drops its model, the state becomes LOST and it warms up again. Precision hardly matters; tens of milliseconds make no difference.']},
+ {g:0,n:'tsync_get_common_tick',isr:1,d:['把本地捕获的计数值换算成公用时间戳（共同 tick，即主机 tick）。例如给 IMU DRDY 的捕获值打时间戳。','Converts a locally captured count into the shared timestamp (common tick, i.e. the master tick), for example to stamp the capture of an IMU DRDY edge.'],
+  s:'int32_t tsync_get_common_tick(uint32_t event_count, uint64_t *common_tick);',
+  p:[['event_count','uint32_t',['已经发生的事件的计数值：捕获寄存器的值，或刚读到的计数','the count of an event that has already happened: a capture register value or a count just read']],['common_tick','uint64_t *',['输出共同 tick','output: common tick']]],
+  r:['TSYNC_OK；未初始化或模型尚未生效返回 TSYNC_E_STATE，输出不变；离锚点太远返回 TSYNC_E_RANGE','TSYNC_OK; TSYNC_E_STATE if not initialized or no model is valid yet (output untouched); TSYNC_E_RANGE if too far from the anchor'],o:['事件距现在必须小于计数器半周期，要在事件后及时换算。纯整数运算。master 只做展开。','The event must be less than half a counter period in the past, so convert it promptly. Integer arithmetic only. The master only extends the count.']},
+ {g:0,n:'tsync_get_local_tick',isr:1,d:['获得公用时间戳对应的本地时间戳（本地 tick）。例如要在公用时刻 T 动作时，把结果写进本机比较寄存器。','Gets the local timestamp (local tick) that corresponds to a shared timestamp, for example to load the local compare register for an action at shared instant T.'],
+  s:'int32_t tsync_get_local_tick(uint64_t common_tick, uint64_t *local_tick);',
+  p:[['common_tick','uint64_t',['共同时间轴上的目标时刻','the target instant on the common axis']],['local_tick','uint64_t *',['输出本地 tick，低 counter_bits 位可写入比较寄存器','output: local tick; its low counter_bits bits go into the compare register']]],
+  r:['同 tsync_get_common_tick','same as tsync_get_common_tick'],o:['用于共同启动、共同秒边沿、TDMA 时隙。','Used for a common start, common second edges and TDMA slots.']},
+ {g:0,n:'tsync_get_status',isr:1,d:['取状态快照：状态、模型版本、观测数、拒收数、RMS、模型年龄、误差预算。','Takes a status snapshot: state, model version, observation count, rejected count, RMS, model age, error budget.'],
+  s:'int32_t tsync_get_status(tsync_status_t *status);',p:[['status','tsync_status_t *',['输出快照','output: snapshot']]],r:['TSYNC_OK；参数为空返回 TSYNC_E_PARAM','TSYNC_OK; TSYNC_E_PARAM if the argument is NULL'],
+  o:['master 的 state 恒为 LOCKED，其余字段为 0。','On the master the state is always LOCKED and the other fields are 0.']},
+ {g:1,n:'tsync_slave_encode_tx_payload',isr:0,d:['编码下一条要发给 master 的消息，由应用发出。请求还是取回、什么时候发，都由库决定。','Encodes the next message to send to the master; the application transmits it. Whether it is a request or a poll, and when, is decided by the library.'],
+  s:'int32_t tsync_slave_encode_tx_payload(uint8_t *payload, uint32_t size,\n                                      uint32_t *length);',
+  p:[['payload','uint8_t *',['写入消息的位置（应用类型码之后）','where the message is written (after the application type code)']],['size','uint32_t',['可用长度，至少 TSYNC_MESSAGE_MAX_SIZE（11）','available length, at least TSYNC_MESSAGE_MAX_SIZE (11)']],['length','uint32_t *',['输出实际写入的字节数','output: number of bytes written']]],
+  r:['TSYNC_OK 表示已写入，应立即发送；TSYNC_NOT_DUE 表示现在不用发','TSYNC_OK: written, send it now; TSYNC_NOT_DUE: nothing to send right now'],
+  o:['应用周期调用即可（例如每几毫秒一次）。取回每隔 TSYNC_POLL_INTERVAL_MS 重发，整轮超过 TSYNC_REQUEST_TIMEOUT_MS 后放弃并重新请求。','Just call it periodically (every few milliseconds, for example). The poll repeats every TSYNC_POLL_INTERVAL_MS; a round longer than TSYNC_REQUEST_TIMEOUT_MS is dropped and a new request is made.']},
+ {g:1,n:'tsync_slave_set_rx_timestamp',isr:1,d:['设置一个应答包的接收时刻（硬件捕获的计数值）。','Sets the receive time of an acknowledgement (the hardware capture count).'],
+  s:'int32_t tsync_slave_set_rx_timestamp(uint32_t capture_count);',p:[['capture_count','uint32_t',['捕获寄存器的值，库负责展开成 64 位','the capture register value; the library extends it to 64 bits']]],
+  r:['TSYNC_OK；不是请求的应答时返回 TSYNC_IGNORED','TSYNC_OK; TSYNC_IGNORED if it is not the acknowledgement of a request'],
+  o:['encode_tx_payload 给出的包被确认后调用，不用区分请求还是取回。发送失败时不要调用。锁存位置必须与 master 端一致。','Call it when a packet from encode_tx_payload has been acknowledged; no need to tell request from poll. Do not call it when the transmission failed. The latch point must match the master side.']},
+ {g:1,n:'tsync_slave_decode_rx_payload',isr:0,d:['解码 master 发来的 tsync 消息（补报），应用收到后原样交给库：核对 seq、配对、拟合、更新状态。','Decodes a tsync message from the master, handed over unchanged by the application (the follow-up): checks seq, pairs, fits, updates the state.'],
+  s:'int32_t tsync_slave_decode_rx_payload(const uint8_t *payload, uint32_t size);',
+  p:[['payload','const uint8_t *',['去掉应用类型码之后的内容','the content after the application type code']],['size','uint32_t',['内容长度','content length']]],
+  r:['TSYNC_WARMING / TSYNC_PUBLISHED；seq 不符或缺少接收时刻返回 TSYNC_E_SEQUENCE；拒收返回 TSYNC_E_ORDER / TSYNC_E_OUTLIER','TSYNC_WARMING / TSYNC_PUBLISHED; TSYNC_E_SEQUENCE if seq does not match or no receive time exists; TSYNC_E_ORDER / TSYNC_E_OUTLIER when rejected'],
+  o:['只能在线程里调用。收到类型码为 tsync 的包就交进来，包括随应答带回的内容。','Thread context only. Pass in every packet whose type code is tsync, including content that arrives with an acknowledgement.']},
+ {g:2,n:'tsync_master_decode_rx_payload',isr:1,d:['解码某个 slave 发来的 tsync 消息（应用收到后原样交给库），并取得需要回复的内容。','Decodes a tsync message from a slave, handed over unchanged by the application, and returns what has to be sent back.'],
+  s:'int32_t tsync_master_decode_rx_payload(uint8_t peer,\n                                       const uint8_t *payload, uint32_t size,\n                                       uint8_t *reply, uint32_t reply_size,\n                                       uint32_t *reply_length);',
+  p:[['peer','uint8_t',['0..TSYNC_MASTER_PEERS-1，由应用从节点号映射','0..TSYNC_MASTER_PEERS-1, mapped from the node number by the application']],['payload, size','const uint8_t *, uint32_t',['去掉应用类型码之后的内容','the content after the application type code']],
+     ['reply, reply_size','uint8_t *, uint32_t',['写入回复的位置，至少 TSYNC_MESSAGE_MAX_SIZE','where the reply is written, at least TSYNC_MESSAGE_MAX_SIZE']],['reply_length','uint32_t *',['输出回复长度；0 表示没有回复','output: reply length; 0 means no reply']]],
+  r:['TSYNC_OK；取回的 seq 不符或发送时刻还没有，返回 TSYNC_E_SEQUENCE','TSYNC_OK; TSYNC_E_SEQUENCE if the seq of a poll does not match or no send time exists yet'],
+  o:['收到请求：记下 seq，没有回复。收到取回：写出补报。补报保留到该 peer 发来新请求，重复取回得到同一份。','On a request: records seq, no reply. On a poll: writes the follow-up. The follow-up is kept until that peer sends a new request; repeated polls get the same one.']},
+ {g:2,n:'tsync_master_set_tx_timestamp',isr:1,d:['设置发给某个 peer 的应答包的发送时刻（硬件捕获的计数值）。','Sets the send time of an acknowledgement to a peer (the hardware capture count).'],
+  s:'int32_t tsync_master_set_tx_timestamp(uint8_t peer, uint32_t capture_count);',
+  p:[['peer','uint8_t',['应答发给哪个 peer','the peer the acknowledgement was sent to']],['capture_count','uint32_t',['捕获寄存器的值，库负责展开成 64 位','the capture register value; the library extends it to 64 bits']]],
+  r:['TSYNC_OK；不是紧跟在请求之后的应答时返回 TSYNC_IGNORED','TSYNC_OK; TSYNC_IGNORED if the acknowledgement does not directly follow a request'],
+  o:['每次给该 peer 发完应答都可以调用，库只采用紧跟在请求之后的那一次。请求重传时保留最后一次。','May be called after every acknowledgement to that peer; the library uses only the one directly after a request. On retransmission the last one is kept.']}];
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const hl=s=>esc(s).replace(/(\/\*[\s\S]*?\*\/)/g,'<span class="c">$1</span>').replace(/\b(tsync_[a-z_0-9]+)\b/g,'<span class="f">$1</span>')
+  .replace(/\b(TSYNC_[A-Z_0-9]+|APP_[A-Z_0-9]+)\b/g,'<span class="k">$1</span>').replace(/\b(u?int\d+_t|void|const|static|bool|if|return|else)\b/g,'<span class="t">$1</span>');
+let flt=-1;const openFn=new Set();
+function renderApi(){const fs=[[-1,['全部','All']],[0,G[0]],[1,G[1]],[2,G[2]],[9,['可在中断中调用','ISR-safe']]];
+  $('#filters').innerHTML=fs.map(([v,l])=>`<button class="btn ${v===flt?'on':''}" data-v="${v}">${t(l)}</button>`).join('');
+  $$('#filters .btn').forEach(b=>b.onclick=()=>{flt=+b.dataset.v;renderApi()});
+  const list=API.filter(a=>flt===-1||a.g===flt||(flt===9&&a.isr));
+  $('#apiList').innerHTML=list.map(a=>`<div class="card fn ${openFn.has(a.n)?'open':''}" data-n="${a.n}"><div class="top"><span class="nm">${a.n}</span><span class="arrow">＋</span></div>
+   <div class="top"><span class="chip ${a.g===0?'':a.g===1?'app':'lib'}">${t(G[a.g])}</span><span class="chip ${a.isr?'lib':'bad'}">${a.isr?t(['线程 + ISR','thread + ISR']):t(['仅线程','thread only'])}</span></div>
+   <div class="ds">${t(a.d)}</div><div class="more"><div><pre>${hl(a.s)}</pre>
+   ${a.p.length?`<table>${a.p.map(p=>`<tr><td>${p[0]}</td><td>${esc(p[1])}</td><td>${t(p[2])}</td></tr>`).join('')}</table>`:''}
+   <div class="ret"><b>${t(['返回','Returns'])}</b>　${t(a.r)}</div><div class="note"><b>${t(['约定','Rules'])}</b>　${t(a.o)}</div></div></div></div>`).join('');
+  $$('.fn').forEach(f=>f.onclick=()=>{f.classList.toggle('open');f.classList.contains('open')?openFn.add(f.dataset.n):openFn.delete(f.dataset.n)})}
+
+/* ---------- 接入示例：代码一份，注释两种语言 ---------- */
+const CM={slave:[
+ ['① 初始化（线程，一次）','1. Initialize (thread, once)'],['与定时器配置一致','same as the timer configuration'],['示例值','example value'],
+ ['② 对时线程：周期调用，库给什么就发什么（请求或取回）','2. Sync thread: call periodically and send whatever the library gives (request or poll)'],['记住：刚发出的是 tsync 包','remember: a tsync packet is on air'],
+ ['③ 无线回调（ISR）：tsync 包被确认，把捕获值交给库','3. Radio callback (ISR): a tsync packet was acknowledged, pass the capture to the library'],
+ ['④ 线程：收到类型码为 tsync 的内容，原样交给库','4. Thread: content with the tsync type code goes to the library unchanged'],
+ ['⑤ 使用：给 IMU 采样打共同时间戳（DRDY 边沿由硬件锁存）','5. Use: stamp an IMU sample on the common axis (DRDY edge latched by hardware)'],
+ ['⑥ 使用：在共同时刻 T 触发本机硬件事件','6. Use: trigger a local hardware event at common instant T'],
+ ['主循环：每圈调用一次，喂给库距上次过了多少毫秒','Main loop: once per pass, feed the library the milliseconds that went by']],
+ master:[['① 初始化（线程，一次）','1. Initialize (thread, once)'],
+ ['② 无线回调（ISR）：收到 tsync 包，交给库；库有回复就发回','2. Radio callback (ISR): hand a received tsync packet to the library; send back its reply if there is one'],
+ ['ESB：预装为该 peer 的 ACK payload','ESB: preload as the ACK payload for this peer'],
+ ['③ 无线回调（ISR）：应答发完，把捕获值交给库（库只采用请求之后的那一次）','3. Radio callback (ISR): acknowledgement sent, pass the capture (the library uses only the one after a request)'],
+ ['④ 主循环：每圈调用一次，喂给库距上次过了多少毫秒','4. Main loop: once per pass, feed the library the milliseconds that went by'],
+ ['master 的共同时间就是本地时间，换算函数是恒等映射','On the master common time is local time; the conversion functions are identity mappings']]};
+const CODE={slave:`/* @0 */
+tsync_config_t cfg = {
+    .role             = TSYNC_ROLE_SLAVE,
+    .tick_hz          = 16000000U,            /* @1 */
+    .counter_bits     = 32U,
+    .sequence_seed    = (uint16_t)app_random(),
+    .warmup_period_ms = 40U,                  /* @2 */
+    .sync_period_ms   = 1000U,                /* @2 */
+    .read_count       = app_read_count,
+    .lock_irq         = app_lock_irq,
+    .unlock_irq       = app_unlock_irq,
+};
+(void)tsync_init_module(&cfg);
+
+/* @9 */
+(void)tsync_feed_tick_ms(app_elapsed_ms());
+
+/* @3 */
+uint8_t  pkt[2U + TSYNC_MESSAGE_MAX_SIZE] = { APP_TYPE_TSYNC, node_id };
+uint32_t len;
+if (tsync_slave_encode_tx_payload(&pkt[2], TSYNC_MESSAGE_MAX_SIZE, &len) == TSYNC_OK) {
+    on_air_is_tsync = true;                      /* @4 */
+    app_radio_send(pkt, 2U + len);
+}
+
+/* @5 */
+if (on_air_is_tsync && ack_received) {
+    (void)tsync_slave_set_rx_timestamp(app_read_capture());
+}
+on_air_is_tsync = false;
+
+/* @6 */
+if (rx[0] == APP_TYPE_TSYNC) {
+    (void)tsync_slave_decode_rx_payload(&rx[1], rx_len - 1U);
+}
+
+/* @7 */
+uint64_t common;
+if (tsync_get_common_tick(drdy_capture, &common) == TSYNC_OK) {
+    frame.time = common - session_epoch;
+}
+
+/* @8 */
+uint64_t local;
+if (tsync_get_local_tick(T, &local) == TSYNC_OK) {
+    app_set_compare((uint32_t)local);
+}`,
+master:`/* @0 */
+tsync_config_t cfg = {
+    .role         = TSYNC_ROLE_MASTER,
+    .tick_hz      = 16000000U,
+    .counter_bits = 32U,
+    .read_count   = app_read_count,
+    .lock_irq     = app_lock_irq,
+    .unlock_irq   = app_unlock_irq,
+};
+(void)tsync_init_module(&cfg);
+
+/* @1 */
+if (rx[0] == APP_TYPE_TSYNC) {
+    uint8_t  out[1U + TSYNC_MESSAGE_MAX_SIZE] = { APP_TYPE_TSYNC };
+    uint32_t out_len = 0U;
+    peer = app_node_to_peer(rx[1]);
+    (void)tsync_master_decode_rx_payload(peer, &rx[2], rx_len - 2U,
+                                         &out[1], TSYNC_MESSAGE_MAX_SIZE, &out_len);
+    if (out_len > 0U) {
+        app_send_reply(peer, out, 1U + out_len);   /* @2 */
+    }
+}
+
+/* @3 */
+(void)tsync_master_set_tx_timestamp(peer, app_read_capture());
+
+/* @4 */
+(void)tsync_feed_tick_ms(app_elapsed_ms());
+
+/* @5 */`};
+let curCode='slave';
+function showCode(k){curCode=k;$('#code').innerHTML=hl(CODE[k].replace(/@(\d)/g,(_,n)=>t(CM[k][+n])));$$('.use .bar .btn').forEach(b=>b.classList.toggle('on',b.dataset.u===k))}
+$$('.use .bar .btn').forEach(b=>b.onclick=()=>showCode(b.dataset.u));
+
+/* ---------- 实测结果 ---------- */
+const RT=[['40 ns',['从机间边沿差中位数','Median slave-to-slave edge difference'],['P95 90 ns，最大 130 ns。60 对边沿，2026-12-02。','P95 90 ns, maximum 130 ns. 60 edge pairs, 2026-12-02.']],
+ ['58 / 60',['边沿差不超过 100 ns','Edge pairs within 100 ns'],['占 96.7%；不超过 50 ns 的有 40 对。同一次采集。','96.7%; 40 pairs are within 50 ns. Same capture.']],
+ ['53 / 66 ns',['64 点模型 RMS 中位数（左 / 右从）','Median RMS of the 64-point model (left / right slave)'],['150 s 内主机收到的快照，已筛掉异常应答。最大值为 67 / 87 ns。','Snapshots received by the master over 150 s, abnormal acknowledgements filtered out. Maximum 67 / 87 ns.']],
+ ['≈ 12.3 µs',['主从固定偏差','Fixed master-to-slave offset'],['两台从机分别比主机晚 12.259、12.368 µs；从机间均值 109 ns、最大 1.04 µs。28 组边沿，2026-11-11。','The two slaves were 12.259 and 12.368 µs later than the master; slave-to-slave mean 109 ns, maximum 1.04 µs. 28 edge sets, 2026-11-11.']]];
+const N_BLE=['开源 BLE','Open BLE'],N_SDC=['Nordic SDC','Nordic SDC'],N_154=['802.15.4','802.15.4'];
+const RG=[[['拟合 RMS','Fit RMS'],[[['ESB 左从','ESB left'],53,1],[['ESB 右从','ESB right'],66,1],[N_BLE,292,0],[N_SDC,302,0],[N_154,324,0]]],
+ [['预测 RMS','Prediction RMS'],[[N_BLE,305,0],[N_SDC,316,0],[N_154,338,0]]],
+ [['预测残差 P99','Prediction residual P99'],[[N_BLE,603,0],[N_SDC,662,0],[N_154,782,0]]],
+ [['最大绝对预测残差','Maximum absolute prediction residual'],[[N_BLE,980,0],[N_SDC,1344,0],[N_154,1088,0]]],
+ [['物理边沿差（两台从机，60 对边沿，100 MHz 逻辑分析仪）','Physical edge difference (two slaves, 60 edge pairs, 100 MHz logic analyzer)'],[[['ESB 中位数','ESB median'],40,1],[['ESB P95','ESB P95'],90,1],[['ESB 最大值','ESB maximum'],130,1]]]];
+const RF=[['2.5–5.9 %',['被筛掉的异常应答','Abnormal acknowledgements filtered out'],
+  ['少数应答的接收时间戳会比正常晚约 469 ns（1 Mbps 下半个比特是 500 ns）。从机用本地的往返时间就能认出它们：比最近 15 次的中位数长 300 ns 以上就不计入。150 s 内左从筛掉 36/1429，右从 85/1446。',
+   'A few acknowledgements are stamped about 469 ns late on receive (half a bit at 1 Mbps is 500 ns). A slave spots them from its local round-trip time: anything more than 300 ns above the median of the last 15 is left out. Over 150 s the left slave dropped 36 of 1429 and the right slave 85 of 1446.']],
+ ['31.25 ns',['无线事件的时间网格','Time grid of radio events'],
+  ['RADIO 事件按 32 MHz 送出，一格 31.25 ns。筛选后，128 MHz 定时器的拟合 RMS 为 46.5～56.0 ns，16 MHz 定时器为 49.6～60.5 ns（同一批包，离线复算），换更快的定时器收益有限。',
+   'RADIO events are delivered on a 32 MHz clock, one step being 31.25 ns. After filtering, the fit RMS is 46.5–56.0 ns with a 128 MHz timer and 49.6–60.5 ns with a 16 MHz timer (same packets, recomputed offline), so a faster timer gains little.']],
+ ['RMS ≠ Δt',['模型 RMS 不等于物理对齐误差','Model RMS is not the physical alignment error'],
+  ['模型 RMS（53 / 66 ns）说的是单台从机的观测点偏离拟合线多少；边沿差（中位数 40 ns）才是两块板实际差多少。两组数字采集于同一天的不同时段，不能逐秒对应。',
+   'Model RMS (53 / 66 ns) says how far one slave\u2019s observations scatter around its fit; the edge difference (median 40 ns) says how far apart two boards really are. The two sets were captured at different times on the same day and cannot be matched second by second.']]];
+function renderResults(){
+  $('#rtiles').innerHTML=RT.map(r=>`<div class="card"><b class="v">${r[0]}</b><h3>${t(r[1])}</h3><p>${t(r[2])}</p></div>`).join('');
+  $('#rbars').innerHTML=RG.map(g=>`<h4>${t(g[0])}</h4>`+g[1].map(r=>`<div class="row"><span>${t(r[0])}</span><div class="axis"><div class="bar" style="width:${r[1]/1344*100}%;background:${r[2]?'#35a895':'#c98a4b'}" title="${t(g[0])} · ${t(r[0])}: ${r[1]} ns"><em>${r[1]} ns</em></div></div></div>`).join('')).join('');
+  $('#rfind').innerHTML=RF.map(r=>`<div class="card"><b class="big">${r[0]}</b><h3>${t(r[1])}</h3><p>${t(r[2])}</p></div>`).join('')}
+
+
+/* ---------- 帧格式：逐字节说明 ---------- */
+const F_HDR=['包头','header'];
+const F_TYPE=['a',F_HDR,'type',['应用给 tsync 分配的类型码。收到这个类型码的包，就把后面的字节原样交给库。','The type code the application assigns to tsync. A packet with this code has its remaining bytes handed to the library unchanged.']];
+const FRM=[{h:['请求 / 取回','Request / poll'],dir:'slave → master',len:3,cells:[['a','type',1],['a','node',1],['l','kind',1],['l','seq',2]],
+  rows:[F_TYPE,
+   ['a',F_HDR,'node',['节点号，应用自己的包头字段（示例）。master 用它映射成 <code>peer</code>。','Node number, a field of the application’s own header (example). The master maps it to <code>peer</code>.']],
+   ['l','B0','kind',['消息种类：1 = 请求，2 = 取回。由库填写和识别，应用不用解析。','Message kind: 1 = request, 2 = poll. Written and recognized by the library; the application never parses it.']],
+   ['l','B1–B2','seq',['本次对时的序号，uint16 小端。请求时生成，取回时带同一个值；master 据此核对取回的是哪一次请求。','Sequence number of this round, uint16 little-endian. Generated with the request and repeated in the poll; the master uses it to check which request a poll refers to.']]]},
+ {h:['补报','Follow-up'],dir:'master → slave',len:11,cells:[['a','type',1],['l','kind',1],['l','seq',2],['l','master TX tick',8]],
+  rows:[F_TYPE,
+   ['l','B0','kind',['消息种类：3 = 补报。','Message kind: 3 = follow-up.']],
+   ['l','B1–B2','seq',['照抄取回里的 seq，uint16 小端。slave 用它找到自己记下的那次 ACK 接收时刻。','Copied from the poll, uint16 little-endian. The slave uses it to find the ACK receive time it recorded for that round.']],
+   ['l','B3–B10','master TX tick',['第 2 步那个 ACK 的发送时刻：主机的 64 位 tick，uint64 小端。和 slave 的接收时刻组成一次观测。','Send time of the ACK from step 2: the master’s 64-bit tick, uint64 little-endian. Paired with the slave’s receive time it forms one observation.']]]}];
+function renderFrames(){$('#frames').innerHTML=FRM.map(f=>{const n=f.cells.reduce((a,c)=>a+c[2],0);let bi=0;
+  const idx=f.cells.map(c=>Array.from({length:c[2]},()=>`<i>${c[0]==='a'?'·':'B'+(bi++)}</i>`).join('')).join('');
+  const cells=f.cells.map(c=>`<b class="${c[0]}" style="grid-column:span ${c[2]}">${c[1]}</b>`).join('');
+  return `<div class="card"><div class="hd"><h3>${t(f.h)}</h3><span class="chip">${f.dir}</span><span class="chip lib">${f.len} B</span></div>
+    <div class="fscroll"><div class="fgrid" style="grid-template-columns:repeat(${n},38px)">${idx}${cells}</div></div>
+    <div class="frows">${f.rows.map(r=>`<span>${typeof r[1]==='string'?r[1]:t(r[1])}</span><em class="${r[0]}">${r[2]}</em><div>${t(r[3])}</div>`).join('')}</div>
+    <div class="fnote">${t(['橙色是应用自己的包头（示例），青色是库的消息。字节编号从库消息的第 1 个字节算起，多字节字段都是小端。','Orange is the application’s own header (example); teal is the library message. Byte numbers start at the first byte of the library message; multi-byte fields are little-endian.'])}</div></div>`}).join('')}
+
+/* ---------- 时间戳采集：连线图与时序图 ---------- */
+const SCN=[{t:['ACK 时间戳','ACK timestamp'],cc:0,seg:[['cw0','#8fa6c8'],['cr0','#ffb86b']],fn:['tsync_slave_set_rx_timestamp','tsync_master_set_tx_timestamp'],
+   sub:[['ESB 回调里读出 CC[0]','CC[0] read in the ESB callback'],['作为参数传入','and passed in as an argument']],
+   a:['RADIO <code>EVENTS_ADDRESS</code> → DPPI（经 PPIB 跨域）→ <code>CAPTURE[0]</code>','RADIO <code>EVENTS_ADDRESS</code> → DPPI (bridged by PPIB) → <code>CAPTURE[0]</code>'],
+   b:['slave：ESB 报告发送成功（ACK 已收到）时；master：ACK 发送完成时。都要赶在下一个包之前','slave: when ESB reports TX success (ACK received); master: when the ACK has been sent. Both before the next packet'],
+   c:['<code>tsync_slave_set_rx_timestamp</code><br><code>tsync_master_set_tx_timestamp</code>','<code>tsync_slave_set_rx_timestamp</code><br><code>tsync_master_set_tx_timestamp</code>']},
+  {t:['IMU 采样时刻','IMU sample instant'],cc:1,seg:[['cw1','#8fa6c8'],['cr1','#ffb86b']],fn:['tsync_get_common_tick',''],
+   sub:[['DRDY 中断里读出 CC[1]','CC[1] read in the DRDY interrupt'],['换成共同时间戳','converted to a common timestamp']],
+   a:['DRDY 引脚边沿 → GPIOTE <code>EVENTS_IN</code> → DPPI → <code>CAPTURE[1]</code>','DRDY pin edge → GPIOTE <code>EVENTS_IN</code> → DPPI → <code>CAPTURE[1]</code>'],
+   b:['DRDY 中断里立即读，赶在下一次 DRDY 之前','right away in the DRDY interrupt, before the next DRDY'],
+   c:['<code>tsync_get_common_tick</code>','<code>tsync_get_common_tick</code>']},
+  {t:['当前计数','Current count'],cc:2,seg:[['cw2','#ffb86b'],['cr2','#ffb86b']],fn:['config.read_count()',''],
+   sub:[['库需要当前时间时','called whenever the library'],['通过回调来取','needs the current time']],
+   a:['CPU 软件触发 <code>TASKS_CAPTURE[2]</code>，再读 <code>CC[2]</code>。TIMER 没有可以直接读的计数寄存器','The CPU triggers <code>TASKS_CAPTURE[2]</code> in software, then reads <code>CC[2]</code>. The TIMER has no directly readable count register'],
+   b:['库每次需要当前时间时，由回调触发','triggered by the callback whenever the library needs the current time'],
+   c:['配置里的 <code>read_count</code> 回调','the <code>read_count</code> callback in the configuration']},
+  {t:['共同时刻输出','Output at a common instant'],cc:3,seg:[['cs3','#ffb86b'],['co3','#8fa6c8']],fn:['tsync_get_local_tick',''],
+   sub:[['共同时刻 T → 本地 tick','common instant T → local tick'],['低 32 位写入 CC[3]','low 32 bits go into CC[3]']],
+   a:['计数到达 <code>CC[3]</code> → <code>COMPARE[3]</code> → DPPI → GPIOTE 翻转引脚，全程硬件','count reaches <code>CC[3]</code> → <code>COMPARE[3]</code> → DPPI → GPIOTE toggles the pin, all in hardware'],
+   b:['在共同时刻 T 到来之前预先写入','written in advance, before common instant T'],
+   c:['<code>tsync_get_local_tick</code> 的结果取低 32 位','low 32 bits of the <code>tsync_get_local_tick</code> result']}];
+const CAPL=[['路径','Path'],['时机','When'],['库接口','Library']];
+let capSc=0,capT0=0,capK=-1,capDone=[0,0],capVis=true,whyA=600,whyAt=600,whyB=760,whyBt=760,whyNext=0;
+const hex8=v=>'0x'+(v>>>0).toString(16).toUpperCase().padStart(8,'0'),capCount=tm=>Math.floor(tm*16000)%4294967296;
+function renderCap(){const s=SCN[capSc];
+  $('#capsel').innerHTML=SCN.map((c,i)=>`<div class="opt ${i===capSc?'on':''}" data-i="${i}" role="button" tabindex="0"><div class="n">${'①②③④'[i]} CC[${c.cc}]</div><h4>${t(c.t)}</h4>
+    <dl><dt>${t(CAPL[0])}</dt><dd>${t(c.a)}</dd><dt>${t(CAPL[1])}</dt><dd>${t(c.b)}</dd><dt>${t(CAPL[2])}</dt><dd>${t(c.c)}</dd></dl></div>`).join('');
+  $$('#capsel .opt').forEach(b=>{b.onclick=()=>setCap(+b.dataset.i);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setCap(+b.dataset.i)}}});
+  $$('#cap .sc').forEach(g=>g.classList.toggle('on',+g.dataset.sc===capSc));
+  $$('#cap .slot').forEach(g=>g.classList.toggle('on',+g.dataset.cc===s.cc));
+  $('#capFn1').textContent=s.fn[0];$('#capFn2').textContent=s.fn[1];$('#capSub1').textContent=t(s.sub[0]);$('#capSub2').textContent=t(s.sub[1]);
+  if(reduce){$('#capCnt').textContent='0x3A5C1E40';$('#capv'+s.cc).textContent='0x3A5C1E40'}}
+function setCap(i){capSc=i;capT0=performance.now();capK=-1;renderCap()}
+function capHit(el){el.classList.add('hit');setTimeout(()=>el.classList.remove('hit'),450)}
+function capFrame(tm){if(capVis){const s=SCN[capSc],now=capCount(tm),el=tm-capT0,k=Math.floor(el/3600),e=el-k*3600,dot=$('#capDot');
+    $('#capCnt').textContent=hex8(now);
+    if(k!==capK){capK=k;capDone=[0,0];$('#capPin').setAttribute('stroke','#5b5e66')}
+    let seg=-1,u=0;if(e<900){seg=0;u=e/900}else if(e>=1300&&e<2200){seg=1;u=(e-1300)/900}
+    if(seg>=0){const p=$('#'+s.seg[seg][0]),q=p.getPointAtLength(u*u*(3-2*u)*p.getTotalLength());
+      dot.setAttribute('cx',q.x);dot.setAttribute('cy',q.y);dot.setAttribute('fill',s.seg[seg][1]);dot.style.color=s.seg[seg][1];dot.setAttribute('opacity',1)}
+    else dot.setAttribute('opacity',0);
+    if(e>=900&&!capDone[0]){capDone[0]=1;$('#capv'+s.cc).textContent=hex8(s.cc===3?now+19200000:now);capHit($(`#cap .slot[data-cc="${s.cc}"]`))}
+    if(e>=2200&&!capDone[1]){capDone[1]=1;if(s.cc===3)$('#capPin').setAttribute('stroke','#6fe3d0');else capHit($('#capLib'))}
+    if(tm>whyNext){whyAt=462+Math.random()*276;whyBt=640+Math.random()*360;whyNext=tm+1300}
+    whyA+=(whyAt-whyA)*.1;whyB+=(whyBt-whyB)*.1;
+    $('#whyA').setAttribute('transform',`translate(${whyA} 0)`);$('#whyErr').setAttribute('x2',whyA);
+    $('#whyB').setAttribute('transform',`translate(${whyB} 0)`);$('#whyRd').setAttribute('x2',whyB)}
+  requestAnimationFrame(capFrame)}
+if(!reduce){new IntersectionObserver(es=>{capVis=es[0].isIntersecting}).observe($('#stamp'));requestAnimationFrame(capFrame)}
+
+/* ---------- 时间戳采集：应用侧示例 ---------- */
+const STAMP=[`<span class="k">static</span> nrfx_timer_t timer = NRFX_TIMER_INSTANCE(NRF_TIMER21);
+
+<span class="c">/* 填入 tsync_config_t.read_count：软件捕获到 CC[2]，返回捕获值 */</span>
+<span class="k">static</span> uint32_t app_read_count(<span class="k">void</span>)
+{
+    <span class="k">return</span> nrfx_timer_capture(&amp;timer, NRF_TIMER_CC_CHANNEL2);
+}
+
+<span class="c">/* 连线 1：ESB 已发布 ADDRESS 的 DPPI 通道 → CAPTURE[0]（跨域由 gppi 桥接） */</span>
+nrfx_gppi_ext_conn_alloc(radio_domain, timer_domain, &amp;radio_route, &amp;esb_address_channel);
+nrfx_gppi_ep_attach(nrfx_timer_capture_task_address_get(&amp;timer, NRF_TIMER_CC_CHANNEL0), radio_route);
+nrfx_gppi_conn_enable(radio_route);
+
+<span class="c">/* 连线 2：DRDY 引脚 → CAPTURE[1] */</span>
+nrfx_gppi_conn_alloc(nrfx_gpiote_in_event_address_get(&amp;gpiote, DRDY_PIN),
+                     nrfx_timer_capture_task_address_get(&amp;timer, NRF_TIMER_CC_CHANNEL1), &amp;imu_route);
+nrfx_gppi_conn_enable(imu_route);
+
+<span class="c">/* slave：ESB 报告发送成功（ACK 已收到）的回调里 */</span>
+(<span class="k">void</span>)<span class="f">tsync_slave_set_rx_timestamp</span>(nrfx_timer_capture_get(&amp;timer, NRF_TIMER_CC_CHANNEL0));
+
+<span class="c">/* master：ACK 发送完成的钩子里 */</span>
+(<span class="k">void</span>)<span class="f">tsync_master_set_tx_timestamp</span>(peer, nrfx_timer_capture_get(&amp;timer, NRF_TIMER_CC_CHANNEL0));
+
+<span class="c">/* DRDY 中断里：给这次采样打共同时间戳 */</span>
+<span class="k">if</span> (<span class="f">tsync_get_common_tick</span>(nrfx_timer_capture_get(&amp;timer, NRF_TIMER_CC_CHANNEL1), &amp;common) == TSYNC_OK) { <span class="c">/* … */</span> }
+
+<span class="c">/* 在共同时刻 T 由硬件翻转引脚（COMPARE[3] 已经连到 GPIOTE） */</span>
+<span class="k">if</span> (<span class="f">tsync_get_local_tick</span>(T, &amp;local) == TSYNC_OK) {
+    nrfx_timer_compare(&amp;timer, NRF_TIMER_CC_CHANNEL3, (uint32_t)local, <span class="k">false</span>);
+}`,
+`<span class="k">static</span> nrfx_timer_t timer = NRFX_TIMER_INSTANCE(NRF_TIMER21);
+
+<span class="c">/* Goes into tsync_config_t.read_count: software capture to CC[2], returns the captured value */</span>
+<span class="k">static</span> uint32_t app_read_count(<span class="k">void</span>)
+{
+    <span class="k">return</span> nrfx_timer_capture(&amp;timer, NRF_TIMER_CC_CHANNEL2);
+}
+
+<span class="c">/* Wire 1: the DPPI channel ESB already publishes ADDRESS on → CAPTURE[0] (gppi bridges the domains) */</span>
+nrfx_gppi_ext_conn_alloc(radio_domain, timer_domain, &amp;radio_route, &amp;esb_address_channel);
+nrfx_gppi_ep_attach(nrfx_timer_capture_task_address_get(&amp;timer, NRF_TIMER_CC_CHANNEL0), radio_route);
+nrfx_gppi_conn_enable(radio_route);
+
+<span class="c">/* Wire 2: DRDY pin → CAPTURE[1] */</span>
+nrfx_gppi_conn_alloc(nrfx_gpiote_in_event_address_get(&amp;gpiote, DRDY_PIN),
+                     nrfx_timer_capture_task_address_get(&amp;timer, NRF_TIMER_CC_CHANNEL1), &amp;imu_route);
+nrfx_gppi_conn_enable(imu_route);
+
+<span class="c">/* slave: in the callback where ESB reports TX success (ACK received) */</span>
+(<span class="k">void</span>)<span class="f">tsync_slave_set_rx_timestamp</span>(nrfx_timer_capture_get(&amp;timer, NRF_TIMER_CC_CHANNEL0));
+
+<span class="c">/* master: in the hook that runs when the ACK has been sent */</span>
+(<span class="k">void</span>)<span class="f">tsync_master_set_tx_timestamp</span>(peer, nrfx_timer_capture_get(&amp;timer, NRF_TIMER_CC_CHANNEL0));
+
+<span class="c">/* In the DRDY interrupt: stamp this sample on the common axis */</span>
+<span class="k">if</span> (<span class="f">tsync_get_common_tick</span>(nrfx_timer_capture_get(&amp;timer, NRF_TIMER_CC_CHANNEL1), &amp;common) == TSYNC_OK) { <span class="c">/* … */</span> }
+
+<span class="c">/* Toggle a pin in hardware at common instant T (COMPARE[3] is already wired to GPIOTE) */</span>
+<span class="k">if</span> (<span class="f">tsync_get_local_tick</span>(T, &amp;local) == TSYNC_OK) {
+    nrfx_timer_compare(&amp;timer, NRF_TIMER_CC_CHANNEL3, (uint32_t)local, <span class="k">false</span>);
+}`];
+
+/* ---------- 语言切换：全部重新渲染 ---------- */
+function render(){document.documentElement.lang=li?'en':'zh-CN';document.title=li?'tsync · time synchronization library':'tsync · 主从时间同步库';
+  $$('[data-t]').forEach(e=>{e.innerHTML=T[e.dataset.t][li]});
+  $('#lang').textContent=li?'中文':'English';
+  for(const k in TILES)$('#t_'+k).innerHTML=TILES[k].map(([a,b])=>`<div class="tile">${t(a)}<small>${b}</small></div>`).join('');
+  $('#app4').innerHTML=APP4.map(([h,p],i)=>`<div class="card"><b class="num">0${i+1}</b><h3>${t(h)}</h3><p>${t(p)}</p></div>`).join('');
+  $('#l_lib').innerHTML=L_LIB.map((v,i)=>`<li><i>0${i+1}</i><div>${t(v)}</div></li>`).join('');
+  $('#l_app').innerHTML=L_APP.map((v,i)=>`<li><i>0${i+1}</i><div>${t(v)}</div></li>`).join('');
+  showLayer(curLayer,marked);renderSteps();setStep(cur);renderApi();showCode(curCode);renderResults();drawFit();renderFrames();renderCap();$('#stampCode').innerHTML=STAMP[li]}
+$('#lang').onclick=()=>{li=1-li;try{localStorage.setItem('tsync-lang',li?'en':'zh')}catch(e){}render()};
+render();
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.1});
+$$('.reveal').forEach(e=>io.observe(e));
+</script>
+</body>
+</html>
