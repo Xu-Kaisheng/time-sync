@@ -74,6 +74,14 @@ static struct {
     uint64_t poll_interval_tick;
     uint64_t hold_tick;
 
+    /* slave：往返时间筛选 */
+    uint32_t tx_count;            /**< 本次请求的发送时刻（硬件计数） */
+    bool     tx_valid;
+    uint32_t trips[TSYNC_ROUND_TRIP_HISTORY];  /**< 最近的往返时间，环形 */
+    uint8_t  trip_count;
+    uint8_t  trip_next;
+    uint32_t late_count;
+
     /* slave：模型 */
     tsync_model_window_t window;  /**< 仅线程访问 */
     tsync_model_line_t   line;    /**< 已发布的模型，锁内读写 */
@@ -163,6 +171,48 @@ static bool is_ready(tsync_role_t role)
 }
 
 /* ------------------------------------------------------------------ */
+/* slave：往返时间筛选                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * @brief 记下一次往返时间，并判断它是否偏长。必须在锁内调用。
+ * @return 历史未满时一律为假；否则比历史中位数长出 TSYNC_LATE_ACK_NS 以上为真。
+ */
+static bool slave_check_trip(uint32_t trip)
+{
+    bool late = false;
+
+    if (m.trip_count == TSYNC_ROUND_TRIP_HISTORY) {
+        uint32_t sorted[TSYNC_ROUND_TRIP_HISTORY];
+        uint32_t i;
+        uint32_t median;
+
+        /* 插入排序：个数很少，在中断里也只花几微秒 */
+        for (i = 0U; i < TSYNC_ROUND_TRIP_HISTORY; ++i) {
+            const uint32_t value = m.trips[i];
+            uint32_t j = i;
+
+            while ((j > 0U) && (sorted[j - 1U] > value)) {
+                sorted[j] = sorted[j - 1U];
+                --j;
+            }
+            sorted[j] = value;
+        }
+        median = sorted[TSYNC_ROUND_TRIP_HISTORY / 2U];
+        if (trip > median) {
+            late = (((uint64_t)(trip - median) * 1000000000U) >
+                    ((uint64_t)TSYNC_LATE_ACK_NS * (uint64_t)m.config.tick_hz));
+        }
+    } else {
+        ++m.trip_count;
+    }
+    /* 偏长的往返也记入历史：链路延迟真的变了时，基准会跟着移过去 */
+    m.trips[m.trip_next] = trip;
+    m.trip_next = (uint8_t)((m.trip_next + 1U) % TSYNC_ROUND_TRIP_HISTORY);
+    return late;
+}
+
+/* ------------------------------------------------------------------ */
 /* slave：状态                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -243,6 +293,14 @@ int32_t tsync_init_module(const tsync_config_t *config)
         m.next_request_tick = 0U;
         m.rx_tick = 0U;
         m.poll_sent = false;
+        m.tx_count = 0U;
+        m.tx_valid = false;
+        for (i = 0U; i < TSYNC_ROUND_TRIP_HISTORY; ++i) {
+            m.trips[i] = 0U;
+        }
+        m.trip_count = 0U;
+        m.trip_next = 0U;
+        m.late_count = 0U;
         m.warmup_period_tick = ms_to_tick(config->warmup_period_ms);
         m.sync_period_tick = ms_to_tick(config->sync_period_ms);
         m.timeout_tick = ms_to_tick(TSYNC_REQUEST_TIMEOUT_MS);
@@ -368,6 +426,7 @@ int32_t tsync_get_status(tsync_status_t *status)
         status->version = 0U;
         status->observation_count = 0U;
         status->rejected_count = 0U;
+        status->late_count = 0U;
         status->rms_ns = 0U;
         status->age_ns = 0U;
         status->error_ns = 0U;
@@ -380,6 +439,7 @@ int32_t tsync_get_status(tsync_status_t *status)
             status->version = m.line.version;
             status->observation_count = m.observation_count;
             status->rejected_count = m.rejected_count;
+            status->late_count = m.late_count;
             status->error_ns = error_ns;
             if (m.line.valid) {
                 const uint64_t second = age_tick / m.config.tick_hz;
@@ -441,6 +501,7 @@ int32_t tsync_slave_encode_tx_payload(uint8_t *payload, uint32_t size, uint32_t 
                 m.phase = PHASE_WAIT_ACK;
                 m.request_tick = now;
                 m.poll_sent = false;
+                m.tx_valid = false;
                 kind = TSYNC_KIND_REQUEST;
             }
         } else if (m.phase == PHASE_WAIT_FOLLOWUP) {
@@ -468,6 +529,26 @@ int32_t tsync_slave_encode_tx_payload(uint8_t *payload, uint32_t size, uint32_t 
     return result;
 }
 
+int32_t tsync_slave_set_tx_timestamp(uint32_t capture_count)
+{
+    int32_t result = TSYNC_IGNORED;
+
+    if (!is_ready(TSYNC_ROLE_SLAVE)) {
+        result = TSYNC_E_STATE;
+    } else {
+        const uint32_t key = lock_state();
+
+        (void)read_now();
+        if (m.phase == PHASE_WAIT_ACK) {
+            m.tx_count = capture_count & m.count_mask;
+            m.tx_valid = true;
+            result = TSYNC_OK;
+        }
+        unlock_state(key);
+    }
+    return result;
+}
+
 int32_t tsync_slave_set_rx_timestamp(uint32_t capture_count)
 {
     int32_t result = TSYNC_IGNORED;
@@ -479,9 +560,24 @@ int32_t tsync_slave_set_rx_timestamp(uint32_t capture_count)
         const uint64_t tick = read_event(capture_count);
 
         if (m.phase == PHASE_WAIT_ACK) {
-            m.rx_tick = tick;
-            m.phase = PHASE_WAIT_FOLLOWUP;
-            result = TSYNC_OK;
+            bool late = false;
+
+            if (m.tx_valid) {
+                late = slave_check_trip((capture_count - m.tx_count) & m.count_mask);
+                m.tx_valid = false;
+            }
+            if (late) {
+                /* 这个 ACK 的时间戳不可信：不取回，等下一个对时周期 */
+                ++m.late_count;
+                m.phase = PHASE_IDLE;
+                m.next_request_tick = m.request_tick
+                                    + (m.line.valid ? m.sync_period_tick : m.warmup_period_tick);
+                result = TSYNC_E_LATE;
+            } else {
+                m.rx_tick = tick;
+                m.phase = PHASE_WAIT_FOLLOWUP;
+                result = TSYNC_OK;
+            }
         }
         unlock_state(key);
     }

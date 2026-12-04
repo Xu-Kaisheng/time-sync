@@ -42,6 +42,7 @@
 #define TSYNC_E_ORDER       (-3)  /**< 观测的本地 tick 不单调，拒收 */
 #define TSYNC_E_OUTLIER     (-4)  /**< 观测偏离当前模型的预测太远，拒收 */
 #define TSYNC_E_RANGE       (-5)  /**< 换算点离模型锚点太远，超出定点运算范围 */
+#define TSYNC_E_LATE        (-7)  /**< 这次请求的往返时间偏长，ACK 的时间戳不可信，本次对时已放弃 */
 #define TSYNC_E_SEQUENCE    (-6)  /**< seq 与记录不符，或缺少对应的时间戳，丢弃 */
 
 /* ---------- 消息（小端）。第 1 字节是库内部的消息种类，应用不需要解析 ---------- */
@@ -59,6 +60,12 @@
 #endif
 #ifndef TSYNC_OUTLIER_RESET_COUNT
 #define TSYNC_OUTLIER_RESET_COUNT (8U)    /**< slave：连续拒收这么多次观测后，丢弃模型重新预热 */
+#endif
+#ifndef TSYNC_ROUND_TRIP_HISTORY
+#define TSYNC_ROUND_TRIP_HISTORY  (15U)   /**< slave：往返时间筛选用最近这么多次往返的中位数作基准，2..31 */
+#endif
+#ifndef TSYNC_LATE_ACK_NS
+#define TSYNC_LATE_ACK_NS         (300U)  /**< slave：往返时间比基准长出这么多就放弃本次对时 */
 #endif
 #ifndef TSYNC_POLL_INTERVAL_MS
 #define TSYNC_POLL_INTERVAL_MS    (20U)   /**< 还没拿到补报时，重发取回的间隔 */
@@ -107,6 +114,7 @@ typedef struct {
     uint16_t      version;           /**< 每发布一次模型加 1 */
     uint16_t      observation_count; /**< 窗口中的观测数 */
     uint32_t      rejected_count;    /**< 累计拒收的观测数 */
+    uint32_t      late_count;        /**< 累计因往返时间偏长而放弃的对时次数 */
     uint32_t      rms_ns;            /**< 拟合残差 RMS */
     uint64_t      age_ns;            /**< 现在距模型锚点的时长 */
     uint32_t      error_ns;          /**< 按 age 估计的误差预算 */
@@ -205,13 +213,29 @@ int32_t tsync_get_status(tsync_status_t *status);
 int32_t tsync_slave_encode_tx_payload(uint8_t *payload, uint32_t size, uint32_t *length);
 
 /**
+ * @brief 设置一个包的发送时刻（硬件捕获的计数值）。可选：调用了它，库才做往返时间筛选。
+ *
+ * 少数 ACK 的接收时间戳会晚报（nRF54L15 上约半个比特）。这些 ACK 的往返时间
+ * （ACK 接收时刻 − 请求发送时刻）比正常的长，只用本机的两个时间戳就能认出来。
+ * 库保留最近 TSYNC_ROUND_TRIP_HISTORY 次往返，往返时间比它们的中位数长出 TSYNC_LATE_ACK_NS 以上时，
+ * 放弃本次对时（不再取回），到下一个对时周期重新请求。历史未满时一律放行。
+ *
+ * 接口约定：tsync_slave_encode_tx_payload 给出的包发出后、它的 ACK 到达前调用，不区分请求还是取回；
+ * 库只采用请求的发送时刻，其余返回 TSYNC_IGNORED。重传时每次发送都调用，库保留最后一次。
+ * 时间戳与接收时刻用同一个定时器、取包的同一位置（nRF 为 ADDRESS 事件）。
+ * @return TSYNC_OK / TSYNC_IGNORED。
+ * @note 线程和 ISR 都可调用，只记录不计算。
+ */
+int32_t tsync_slave_set_tx_timestamp(uint32_t capture_count);
+
+/**
  * @brief 设置一个 ACK 的接收时刻（硬件捕获的计数值）。重复调用时库保留有效的那一次。
  *
  * 接口约定：tsync_slave_encode_tx_payload 给出的包被 master 确认后调用，不区分请求还是取回；
  * 库只采用请求的 ACK，其余返回 TSYNC_IGNORED。发送失败时不要调用。
  * 时间戳必须由硬件在 ACK 的固定位置锁存（nRF 为 ADDRESS 事件），并且和 master 端取同一位置。
- * @return TSYNC_OK / TSYNC_IGNORED。
- * @note 线程和 ISR 都可调用，只记录不计算。
+ * @return TSYNC_OK / TSYNC_IGNORED；往返时间偏长、本次对时已放弃时返回 TSYNC_E_LATE。
+ * @note 线程和 ISR 都可调用。做往返时间筛选时会对最近几次往返排序取中位数，其余只记录。
  */
 int32_t tsync_slave_set_rx_timestamp(uint32_t capture_count);
 

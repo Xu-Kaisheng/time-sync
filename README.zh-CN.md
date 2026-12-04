@@ -9,11 +9,11 @@
   <a href="https://github.com/Xu-Kaisheng/time-sync/actions/workflows/test.yml"><img alt="host tests" src="https://github.com/Xu-Kaisheng/time-sync/actions/workflows/test.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="language" src="https://img.shields.io/badge/language-C99-00599C?logo=c&logoColor=white">
-  <img alt="public API" src="https://img.shields.io/badge/public%20API-10%20functions-6fe3d0">
+  <img alt="public API" src="https://img.shields.io/badge/public%20API-11%20functions-6fe3d0">
   <img alt="dependencies" src="https://img.shields.io/badge/dependencies-none-brightgreen">
   <img alt="heap" src="https://img.shields.io/badge/heap-not%20used-brightgreen">
   <img alt="platform" src="https://img.shields.io/badge/platform-nRF54L15%20%7C%20Telink%20(planned)-8fa6c8">
-  <img alt="hardware" src="https://img.shields.io/badge/hardware-not%20verified%20yet-orange">
+  <img alt="hardware" src="https://img.shields.io/badge/hardware-first%20run%20on%20nRF54L15-yellow">
 </p>
 
 <p align="center">
@@ -26,13 +26,15 @@
 安排动作。应用只需要交出**硬件锁存的时间戳**；消息、配对、拟合、状态机和时间换算都由库完成。
 
 > [!NOTE]
-> **现状。** 库已经实现，并通过了主机端仿真测试（`make test`），**还没有在真实硬件上验证**。
-> [可视化介绍](https://xu-kaisheng.github.io/time-sync/)里的精度数据测自本库的前身（ESB 固件），不是本库的测试结果。
+> **现状。** 库通过了主机端仿真测试（`make test`），并于 2026-12-04 在三块 nRF54L15 上通过 ESB 首次运行：
+> 两台从机均锁定，开启往返时间筛选后 150 s 内拟合 RMS 中位数为 56、51 ns；
+> 逻辑分析仪量两路共同秒引脚，边沿差中位数 85 ns（最大 170 ns，60 对边沿）。
+> 采集条件见[可视化介绍](https://xu-kaisheng.github.io/time-sync/)。
 
 ## 特点
 
 - **与硬件无关。** 库不读写寄存器，也不收发无线包，只需要三个回调：读计数、关中断、开中断。
-- **小。** 对外 10 个函数；三种消息分别是 3 B、3 B、11 B；不用堆，不建线程，没有自己的定时器。
+- **小。** 对外 11 个函数；三种消息分别是 3 B、3 B、11 B；不用堆，不建线程，没有自己的定时器。
 - **整数接口。** 时间点是 `uint64_t` tick，时长是 ns。换算用定点数，可以在中断里调用；只有拟合用 `double`，在线程里进行。
 - **自己恢复。** 掉帧、断链、主机重启、休眠、长时间停用，都由库自己识别和处理，应用不需要通知库。
 - **可以在电脑上测。** 整个主从交互在一个进程里跑，对着两块仿真时钟验证。
@@ -106,6 +108,9 @@ for (;;) {
     }
 }
 
+/* 无线回调：上面那个包发出去了（可选，调用后库才做往返时间筛选） */
+(void)tsync_slave_set_tx_timestamp(app_read_capture());
+
 /* 无线回调：上面那个包被确认了 */
 (void)tsync_slave_set_rx_timestamp(app_read_capture());
 
@@ -160,6 +165,7 @@ if (tsync_get_local_tick(T, &local) == TSYNC_OK) {
 | `tsync_get_local_tick` | 获得公用时间戳对应的本地时间戳 | ✓ | ✓ |
 | `tsync_get_status` | 状态快照：状态、模型版本、RMS、年龄、误差预算 | ✓ | ✓ |
 | `tsync_slave_encode_tx_payload` | 编码下一条要发给主机的消息，由应用发出 | ✓ | ✗ |
+| `tsync_slave_set_tx_timestamp` | 设置一个包的发送时刻；可选，调用后库才做往返时间筛选 | ✓ | ✓ |
 | `tsync_slave_set_rx_timestamp` | 设置一个 ACK 的接收时刻 | ✓ | ✓ |
 | `tsync_slave_decode_rx_payload` | 解码主机发来的消息，然后配对、拟合 | ✓ | ✗ |
 | `tsync_master_decode_rx_payload` | 解码从机发来的消息，并给出回复 | ✓ | ✓ |
@@ -252,9 +258,9 @@ time-sync/
 
 ## 已知限制
 
-- **还没有在硬件上验证。** 目前只跑过主机端仿真，nRF54L15 上的测量需要用本库重新做一遍。
+- **板测只做过一次。** 一次 60 s 的两路引脚逻辑分析仪采集，一次 150 s 的拟合残差记录。主从固定偏差、断链和主机重启还没有用本库在板上测过。
 - **主从固定偏差不补偿。** 拟合只能看到两块时钟之间有一个常数差，分不清其中有多少来自链路和收发路径。在本库的前身（ESB 固件）上，nRF54L15 实测两台从机分别比主机晚 12.259、12.368 µs，从机间均值 109 ns（2026-11-11，28 组边沿）。同型号从机的偏移相同，相互抵消；混用不同芯片，或需要主从绝对对齐时，必须另行标定。
-- **还没有筛掉异常应答。** 少数应答的接收时间戳会晚约半个比特。ESB 固件用从机本地的往返时间把它们筛掉；本库还要补上这一步，它需要请求的发送时刻作为额外输入。
+- **往返时间筛选需要发送时刻。** 少数应答的接收时间戳会晚约半个比特。应用把每个包的发送时刻也交给库（`tsync_slave_set_tx_timestamp`）时，库会放弃这些对时；不调用就不筛选。首次板测中有 15–18% 的对时被放弃，高于此前 ESB 固件上的 2.5–5.9%，原因还没有查。
 - **主机超过一圈计数没有被调用**（32 位、16 MHz 时为 268 s）时，它的公用时间轴会跳变。从机把这当成主机重启，重新对时。
 - **`sync_period_ms` 必须明显小于 5 s**，否则还没到下一次对时，模型就已经被判为 `LOST`。
 - **两端计数器的标称频率必须相同。** 补报里传的是主机的 tick，拟合最多接受 200 ppm 的频差。

@@ -9,11 +9,11 @@
   <a href="https://github.com/Xu-Kaisheng/time-sync/actions/workflows/test.yml"><img alt="host tests" src="https://github.com/Xu-Kaisheng/time-sync/actions/workflows/test.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   <img alt="language" src="https://img.shields.io/badge/language-C99-00599C?logo=c&logoColor=white">
-  <img alt="public API" src="https://img.shields.io/badge/public%20API-10%20functions-6fe3d0">
+  <img alt="public API" src="https://img.shields.io/badge/public%20API-11%20functions-6fe3d0">
   <img alt="dependencies" src="https://img.shields.io/badge/dependencies-none-brightgreen">
   <img alt="heap" src="https://img.shields.io/badge/heap-not%20used-brightgreen">
   <img alt="platform" src="https://img.shields.io/badge/platform-nRF54L15%20%7C%20Telink%20(planned)-8fa6c8">
-  <img alt="hardware" src="https://img.shields.io/badge/hardware-not%20verified%20yet-orange">
+  <img alt="hardware" src="https://img.shields.io/badge/hardware-first%20run%20on%20nRF54L15-yellow">
 </p>
 
 <p align="center">
@@ -27,15 +27,16 @@ and schedule actions on one shared time axis. The application hands over **hardw
 timestamps**; messages, pairing, fitting, the state machine and time conversion are done by the library.
 
 > [!NOTE]
-> **Status.** The library is implemented and passes a host-side simulation (`make test`).
-> It has **not been verified on real hardware yet**. The accuracy figures on the
-> [interactive guide](https://xu-kaisheng.github.io/time-sync/?lang=en) were measured with the ESB firmware this library was
-> derived from, not with the library itself.
+> **Status.** The library passes a host-side simulation (`make test`) and had its first run on
+> three nRF54L15 boards over ESB on 2026-12-04: both slaves locked, and the median fit RMS over
+> 150 s was 56 and 51 ns with round-trip screening. A logic analyzer on two common-second pins showed a
+> median edge difference of 85 ns (maximum 170 ns, 60 edge pairs). Details and conditions are on the
+> [interactive guide](https://xu-kaisheng.github.io/time-sync/?lang=en).
 
 ## Highlights
 
 - **Hardware-agnostic.** The library touches no registers and sends no packets. It needs three callbacks: read the counter, lock and unlock interrupts.
-- **Small.** 10 public functions. Three message kinds of 3 B / 3 B / 11 B. No heap, no threads, no timers of its own.
+- **Small.** 11 public functions. Three message kinds of 3 B / 3 B / 11 B. No heap, no threads, no timers of its own.
 - **Integer interface.** Points in time are `uint64_t` ticks, durations are ns. Conversion is fixed-point and ISR-safe; only the fit uses `double`, in thread context.
 - **Recovers by itself.** Frame loss, link loss, a master restart, sleep and long pauses are detected and handled inside the library. The application never has to notify it.
 - **Testable on a PC.** The whole master–slave exchange runs in one process against two simulated clocks.
@@ -112,6 +113,9 @@ for (;;) {
     }
 }
 
+/* Radio callback: the packet above has left the antenna (optional, enables round-trip screening). */
+(void)tsync_slave_set_tx_timestamp(app_read_capture());
+
 /* Radio callback: the packet above was acknowledged. */
 (void)tsync_slave_set_rx_timestamp(app_read_capture());
 
@@ -166,6 +170,7 @@ code, is in the [*Timestamps* section](https://xu-kaisheng.github.io/time-sync/?
 | `tsync_get_local_tick` | Get the local timestamp that corresponds to a shared timestamp | ✓ | ✓ |
 | `tsync_get_status` | Snapshot: state, model version, RMS, age, error budget | ✓ | ✓ |
 | `tsync_slave_encode_tx_payload` | Encode the next message for the master; the application transmits it | ✓ | ✗ |
+| `tsync_slave_set_tx_timestamp` | Set the send time of a packet; optional, enables round-trip screening | ✓ | ✓ |
 | `tsync_slave_set_rx_timestamp` | Set the receive time of an ACK | ✓ | ✓ |
 | `tsync_slave_decode_rx_payload` | Decode a message from the master, then pair and fit | ✓ | ✗ |
 | `tsync_master_decode_rx_payload` | Decode a message from a slave and produce the reply | ✓ | ✓ |
@@ -263,9 +268,9 @@ and hardware capture itself.
 
 ## Known limitations
 
-- **Not verified on hardware.** Only the host-side simulation has been run. Measurements on nRF54L15 must be repeated with this library.
+- **Only one board measurement so far.** One 60 s logic-analyzer capture on two pins, one 150 s run for the fit residual. Master-to-slave offset, link loss and master restart have not been tested on boards with this library.
 - **The fixed master-to-slave offset is not compensated.** The fit sees a constant difference between the two clocks and cannot tell how much of it comes from the link and the transmit and receive paths. With the ESB firmware this library was derived from, two slaves were 12.259 and 12.368 µs later than the master on nRF54L15, with a slave-to-slave mean of 109 ns (2026-11-11, 28 edge sets). Slaves of the same model share the offset, so it cancels between them; mixing chips, or needing absolute master-to-slave alignment, requires a separate calibration.
-- **Abnormal acknowledgements are not filtered yet.** A few acknowledgements are stamped about half a bit late on receive. The ESB firmware filters them by the slave's local round-trip time; this library still has to add that, which needs the send time of the request as an extra input.
+- **Round-trip screening needs the send time.** A few acknowledgements are stamped about half a bit late on receive. The library drops them when the application also passes the send time of each packet (`tsync_slave_set_tx_timestamp`); without that call nothing is screened. In the first board run 15–18% of the rounds were dropped, more than the 2.5–5.9% seen with the earlier ESB firmware; the reason has not been looked into.
 - **If the master is not called for more than one counter period** (268 s for 32 bits at 16 MHz), its shared time axis jumps. Slaves treat this like a master restart and synchronize again.
 - **`sync_period_ms` must stay well below 5 s**, otherwise the model is declared `LOST` before the next round.
 - **Both ends must count at the same nominal frequency.** The FOLLOW-UP carries the master's tick, and the fit accepts at most 200 ppm of skew.

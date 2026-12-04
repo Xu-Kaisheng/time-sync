@@ -11,6 +11,7 @@
 #define tsync_get_local_tick            m_get_local_tick
 #define tsync_get_status                m_get_status
 #define tsync_slave_encode_tx_payload   m_slave_encode_tx_payload
+#define tsync_slave_set_tx_timestamp    m_slave_set_tx_timestamp
 #define tsync_slave_set_rx_timestamp    m_slave_set_rx_timestamp
 #define tsync_slave_decode_rx_payload   m_slave_decode_rx_payload
 #define tsync_master_decode_rx_payload  m_master_decode_rx_payload

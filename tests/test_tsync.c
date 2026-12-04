@@ -31,6 +31,7 @@ int32_t s_get_common_tick(uint32_t event_count, uint64_t *common_tick);
 int32_t s_get_local_tick(uint64_t common_tick, uint64_t *local_tick);
 int32_t s_get_status(tsync_status_t *status);
 int32_t s_slave_encode_tx_payload(uint8_t *payload, uint32_t size, uint32_t *length);
+int32_t s_slave_set_tx_timestamp(uint32_t capture_count);
 int32_t s_slave_set_rx_timestamp(uint32_t capture_count);
 int32_t s_slave_decode_rx_payload(const uint8_t *payload, uint32_t size);
 int32_t s_master_set_tx_timestamp(uint8_t peer, uint32_t capture_count);
@@ -44,6 +45,9 @@ static uint64_t master_base = 0xFFF00000ULL;
 static uint64_t slave_base = 0x12345678ULL;
 static uint32_t random_state = 12345U;
 static int failures;
+static uint32_t late_percent;              /* 这么多比例的 ACK 接收时间戳晚报 8 tick（500 ns） */
+static bool filter_enabled;               /* 应用是否把请求的发送时刻交给库 */
+static uint32_t late_state = 777U;
 
 #define CHECK(cond) do { if (!(cond)) { ++failures; printf("  FAIL line %d: %s\n", __LINE__, #cond); } } while (0)
 
@@ -113,7 +117,17 @@ static int64_t run(uint32_t duration_ms, bool link)
         if ((s_slave_encode_tx_payload(tx, sizeof(tx), &tx_length) == TSYNC_OK) && link) {
             const uint64_t ack_ns = now_ns + 150000U;      /* ACK 的 ADDRESS 时刻 */
             const uint32_t master_capture = (uint32_t)master_tick_at(ack_ns);
-            const uint32_t slave_capture = (uint32_t)((int64_t)slave_tick_at(ack_ns) + jitter());
+            uint32_t slave_capture = (uint32_t)((int64_t)slave_tick_at(ack_ns) + jitter());
+
+            if (filter_enabled) {
+                (void)s_slave_set_tx_timestamp((uint32_t)slave_tick_at(now_ns));
+            }
+            if (late_percent != 0U) {
+                late_state = (late_state * 1664525U) + 1013904223U;
+                if (((late_state >> 16U) % 100U) < late_percent) {
+                    slave_capture += 8U;
+                }
+            }
 
             (void)m_master_decode_rx_payload(0U, tx, tx_length, reply, sizeof(reply), &reply_length);
             now_ns = ack_ns + 50000U;                      /* 回调在 ACK 之后才运行 */
@@ -361,6 +375,39 @@ int main(void)
         worst = run(5000U, true);
         printf("  停表后重新锁定，最大误差 %lld tick\n", (long long)worst);
         CHECK(worst <= 4);
+    }
+
+    printf("11. 往返时间筛选：晚报的 ACK 不进入模型\n");
+    {
+        uint32_t rms_without;
+        uint32_t late_before;
+
+        /* 6% 的 ACK 晚报 500 ns，应用不给发送时刻：筛选不起作用，残差变大 */
+        late_percent = 6U;
+        (void)run(20000U, true);
+        (void)s_get_status(&status);
+        rms_without = status.rms_ns;
+        CHECK(status.late_count == 0U);
+
+        /* 应用给出发送时刻：晚报的那几次被放弃 */
+        filter_enabled = true;
+        late_before = status.late_count;
+        (void)run(20000U, true);
+        (void)s_get_status(&status);
+        printf("  不筛选 rms %u ns；筛选后 rms %u ns，放弃 %u 次\n",
+               (unsigned)rms_without, (unsigned)status.rms_ns, (unsigned)(status.late_count - late_before));
+        CHECK(slave_state() == TSYNC_STATE_LOCKED);
+        CHECK((status.late_count - late_before) >= 5U);
+        CHECK(status.rms_ns < rms_without);
+        CHECK(status.rms_ns <= 60U);
+
+        /* 没有晚报时不误杀 */
+        late_percent = 0U;
+        late_before = status.late_count;
+        (void)run(10000U, true);
+        (void)s_get_status(&status);
+        CHECK(status.late_count == late_before);
+        filter_enabled = false;
     }
 
     printf(failures == 0 ? "\n全部通过\n" : "\n有 %d 项失败\n", failures);
